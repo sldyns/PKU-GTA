@@ -1,0 +1,45 @@
+{
+  "version": "2.0.0",
+  "htmlBytes": 19919,
+  "scriptBytes": 16685294,
+  "runtimeData": [
+    {
+      "file": "data-25ea5ae72b953f7f.js",
+      "bytes": 1772853,
+      "sha256": "25ea5ae72b953f7f250b6cab0e19c0c6bb282fb5ecb10cd1d89277c6b801cfa1"
+    },
+    {
+      "file": "data-a30361a0d38a91be.js",
+      "bytes": 677789,
+      "sha256": "a30361a0d38a91be8f0817a5a81538f36689a0eb167398dd8457f051967bbf62"
+    },
+    {
+      "file": "data-64000b288ad43f6b.js",
+      "bytes": 66,
+      "sha256": "64000b288ad43f6b846b9213887859874da2d926db189716dbf8286fc9c2ad1b"
+    },
+    {
+      "file": "data-3255a5eb2f9ff1b8.js",
+      "bytes": 6168203,
+      "sha256": "3255a5eb2f9ff1b8df564f37dae2fd5feddc5edefb318eaa36224abe01dbc722"
+    }
+  ],
+  "sceneCompressedBytes": 153801224,
+  "sceneSourceHash": "5d0be5ddd76aa38c0bd62c796340ec6348ced9a2c2b087c00520f69c7d0e5267",
+  "images": 0,
+  "copiedAssets": 493,
+  "bundle": "app-373b46001b33f428.js",
+  "walkSupport": {
+    "sha256": "89694c4babb7ceee0e47bacc088b377ed18f0300a7c175247398b9bed1b4765d",
+    "gzip": "walk-support-02f66498b00d6c71.json.gz",
+    "script": "walk-support-8aba106460a34b3d.js",
+    "rawBytes": 5983735,
+    "gzipBytes": 3163596,
+    "scriptBytes": 5983757
+  },
+  "sceneTransport": {
+    "parts": 4,
+    "bytes": 118878957,
+    "maxPartBytes": 33427170
+  }
+}

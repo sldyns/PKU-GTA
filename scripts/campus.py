@@ -1,0 +1,132 @@
+"""Import an upstream website build and pin its exact public runtime bytes."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+CAMPUS = ROOT / "campus"
+MARKER = "(function(Y){'use strict';const D=Y.CAMPUS,F=Y.Footprints,M=Y.M,$=id=>document.getElementById(id)"
+UPSTREAM = "https://github.com/sldyns/PKU-3D"
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1048576), b""):
+            h.update(block)
+    return h.hexdigest()
+
+def libraries(bundle):
+    source = bundle.read_text()
+    if source.count(MARKER) != 1 or not source.rstrip().endswith("})(YY);"):
+        raise ValueError("Upstream viewer entry changed. Review the game adapter before syncing.")
+    return source.partition(MARKER)[0]
+
+def inventory(root):
+    return {p.relative_to(root).as_posix(): digest(p) for p in sorted(root.rglob("*"))
+            if p.is_file() and p.name != "campus.lock.json"}
+
+def verify(root=None):
+    root = CAMPUS if root is None else root
+    lock = json.loads((root / "campus.lock.json").read_text())
+    if inventory(root) != lock["files"]:
+        raise ValueError("Campus files differ from the locked snapshot")
+    return lock
+
+def sync(upstream):
+    dist = upstream / "dist"
+    manifest = json.loads((dist / "assets/build-manifest.json").read_text())
+    bundle = manifest["bundle"]
+    libraries(dist / "assets" / bundle)
+    with tempfile.TemporaryDirectory(dir=ROOT, prefix=".campus-import-") as tmp:
+        stage = Path(tmp) / "next"
+        shutil.copytree(dist / "assets", stage / "assets", ignore=shutil.ignore_patterns(".DS_Store", "style-*.css"))
+        for name in ("LICENSE", "DATA_LICENSE.md", "docs/SOURCES.md", "docs/LICENSING.md"):
+            (stage / name).parent.mkdir(exist_ok=True)
+            shutil.copyfile(upstream / name, stage / name)
+        entry = (dist / "index.html").read_text()
+        scripts = re.findall(r'<script defer src="(assets/[^"]+\.js)">', entry)
+        if not scripts or scripts[-1] != "assets/" + bundle:
+            raise ValueError("Incompatible build entry")
+        for file in scripts:
+            if digest(stage / file)[:16] != Path(file).stem.split("-")[-1]:
+                raise ValueError(f"Mixed upstream build at {file}")
+        if manifest != json.loads((stage / "assets/build-manifest.json").read_text()):
+            raise ValueError("Upstream build changed during import")
+        files = inventory(stage)
+        for name, value in files.items():
+            if name.startswith("assets/") and digest(dist / name) != value:
+                raise ValueError(f"Upstream build changed during import: {name}")
+        head = subprocess.check_output(["git", "-C", upstream, "rev-parse", "HEAD"], text=True).strip()
+        lock = dict(repository=UPSTREAM, checkoutHeadAtImport=head, version=manifest["version"],
+                    sceneSourceHash=manifest["sceneSourceHash"], scripts=scripts, files=files)
+        (stage / "campus.lock.json").write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n")
+        backup = Path(tmp) / "previous"
+        if CAMPUS.exists():
+            CAMPUS.rename(backup)
+        try:
+            stage.rename(CAMPUS)
+        except BaseException:
+            if backup.exists():
+                backup.rename(CAMPUS)
+            raise
+        print(f"Imported {len(files)} files, PKU-3D {manifest['version']}, scene {manifest['sceneSourceHash'][:12]}")
+
+def link_or_copy(src, dst):
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copyfile(src, dst)
+
+def build():
+    lock = verify()
+    with tempfile.TemporaryDirectory(dir=ROOT, prefix=".site-build-") as tmp:
+        out = Path(tmp) / "next"
+        bundle = lock["scripts"][-1]
+        shutil.copytree(CAMPUS / "assets", out / "assets", copy_function=link_or_copy,
+                        ignore=shutil.ignore_patterns(Path(bundle).name))
+        (out / "assets/campus-runtime.js").write_text(libraries(CAMPUS / bundle))
+        for dirname in ("game", "art"):
+            shutil.copytree(ROOT / dirname, out / dirname)
+        for name in ("LICENSE", "DATA_LICENSE.md", "docs"):
+            src = CAMPUS / name
+            if src.is_dir():
+                shutil.copytree(src, out / name)
+            else:
+                shutil.copyfile(src, out / name)
+        scripts = lock["scripts"][:-1] + ["assets/campus-runtime.js"]
+        tags = "\n".join(f'<script defer src="./{p}"></script>' for p in scripts)
+        template = (ROOT / "index.html").read_text()
+        (out / "index.html").write_text(template.replace("<!-- CAMPUS -->", tags))
+        shutil.copyfile(ROOT / "CREDITS.html", out / "CREDITS.html")
+        (out / ".nojekyll").touch()
+        dest = ROOT / "dist"
+        old = Path(tmp) / "previous"
+        if dest.exists():
+            dest.rename(old)
+        try:
+            out.rename(dest)
+        except BaseException:
+            if old.exists():
+                old.rename(dest)
+            raise
+        print(f"Built independent site with {len(lock['files'])} checked campus files")
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("action", choices=["sync", "verify", "build"])
+    p.add_argument("upstream", nargs="?", type=Path)
+    args = p.parse_args()
+    if args.action == "sync":
+        if not args.upstream:
+            p.error("sync requires a PKU-3D checkout containing dist/")
+        sync(args.upstream.resolve())
+    elif args.action == "verify":
+        print(f"Verified {len(verify()['files'])} files")
+    else:
+        build()

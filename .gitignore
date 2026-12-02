@@ -1,0 +1,6 @@
+dist/
+__pycache__/
+.DS_Store
+.campus-import-*/
+.site-build-*/
+node_modules/

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#171e1e"><title>PKU-GTA · 燕园自由行</title><link rel="icon" href="data:,"><link rel="stylesheet" href="./game/style.css"></head>
+<body><main id="world">
+<canvas id="scene" tabindex="0" aria-label="燕园自由探索，WASD 移动，F 上下载具，Esc 打开地图"></canvas>
+<div id="loading"><div class="cover-copy"><h1>PKU<span>GTA</span></h1><p>燕园自由行</p><progress max="100" value="0"></progress><small id="load-status" role="status">正在装入燕园地图…</small><button id="retry" hidden>重新载入</button></div></div>
+<div id="hud" hidden>
+<div class="instrument"><div class="nav-row"><span id="bearing">N</span><span id="street">西校门</span></div><button id="radar-button" aria-label="打开校园地图"><canvas id="radar" width="480" height="280"></canvas></button><div class="bars"><i id="health-bar" title="健康"></i><i id="energy-bar" title="体力"></i></div><div id="route-readout"></div></div>
+<div id="status"><time>10:30</time><span>燕园当地时间</span></div>
+<button id="menu-button" aria-label="暂停与地图"><b>☰</b><span>地图</span></button>
+<div id="prompt" role="status"></div>
+<div class="location"><span id="mode-label"></span><div id="district"></div><output id="speed"></output></div>
+<div id="touch"><div class="pad"><button data-key="KeyW" aria-label="前进">▲</button><button data-key="KeyA" aria-label="左转">◀</button><button data-key="KeyS" aria-label="减速或后退">▼</button><button data-key="KeyD" aria-label="右转">▶</button></div><div class="actions"><button id="use">交互</button><button data-key="ShiftLeft" id="boost">跑</button><button data-key="KeyR" class="air" aria-label="拉升">升</button><button data-key="KeyC" class="air" aria-label="下降">降</button></div></div>
+</div>
+<dialog id="pause"><div class="pause-shell">
+<div class="menu-head"><div><div class="brand-id">PKU<span>GTA</span></div><h2>燕园自由行</h2></div><div class="session"><strong id="pause-district">西校门</strong><span id="pause-time"></span></div></div>
+<nav class="tabs" aria-label="暂停菜单"><button id="map-tab" aria-pressed="true">地图</button><button id="help-tab" aria-pressed="false">操作</button><button id="resume">返回游戏 <kbd>Esc</kbd></button></nav>
+<div id="map-pane"><div class="map-area"><canvas id="map" tabindex="0" aria-label="校园地图。点选地图设置导航点，滚轮缩放，也可用右侧地点按钮。"></canvas><div class="zoom"><button id="zoom-in" aria-label="放大地图">+</button><button id="zoom-out" aria-label="缩小地图">−</button></div></div>
+<aside class="places"><h3>地点</h3><button data-mark="gate">西校门</button><button data-mark="lake">未名湖</button><button data-mark="tower">博雅塔</button><button data-mark="field">五四起降点</button><button id="clear-pin">清除导航点</button></aside></div>
+<section id="help-pane" hidden><h3>游戏操作</h3><button id="audio" aria-pressed="true">游戏音效 · 开</button><dl><dt>步行</dt><dd>WASD 移动，Shift 奔跑。拖动画面独立环顾。</dd><dt>自行车</dt><dd>靠近按 F 上车。W 蹬踏，松开滑行，A / D 转向，S 刹车。停稳后按 F 下车。</dd><dt>轻型飞机</dt><dd>F 登机，W 加油，A / D 转向或侧倾，R 拉升，C 下降，S 收油刹车。降落停稳后按 F 离机。</dd><dt>导航</dt><dd>在地图上点选目标设置导航点。点击雷达或按 Esc 打开地图。</dd></dl></section>
+<div class="menu-foot"><div class="legend"><span>▲ 当前位置</span><span class="bike-key">● 单车</span><span class="plane-key">◆ 飞机</span><span class="pin-key">✦ 导航点</span></div><div class="starts"><span>快速出发</span><button data-start="gate">西门</button><button data-start="lake">湖畔</button><button data-start="field">起降场</button></div></div><footer>校园模型 PKU-3D　·　地图 © OpenStreetMap contributors　<a href="./CREDITS.html" target="_blank" rel="noopener">素材署名</a></footer></div></dialog>
+</main>
+<!-- CAMPUS -->
+<script type="module" src="./game/main.js"></script></body></html>
