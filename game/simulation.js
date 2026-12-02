@@ -16,7 +16,7 @@ export class Simulation {
   constructor(walker, airspace) {
     this.walker=walker; this.airspace=airspace; this.mode='foot';
     this.health=1;this.stamina=1; this.cameraYaw=0; this.cameraPitch=0; this.notice=''; this.noticeUntil=0;
-    this.time=0; this.lookHold=0; this.boarding=null;
+    this.time=0; this.lookHold=0; this.boarding=null;this.jump=null;this.groundSpeed=0;
     this.travelTo('gate');
     const p=PLACES.field;
     this.plane=makeVehicle('plane',p,walker.surface(p.x,p.z));
@@ -28,6 +28,11 @@ export class Simulation {
   get vehicle(){return this.mode==='foot'?null:this[this.mode];}
   get position(){const v=this.vehicle;return v?[v.x,v.z]:this.walker.position;}
   get heading(){return this.vehicle?.yaw??this.walker.yaw;}
+  get jumpHeight(){return this.jump?Math.max(0,this.jump.y-this.walker.supportHeight()):0;}
+  startJump(){
+    if(this.mode!=='foot'||this.boarding||this.jump)return;
+    this.jump={y:this.walker.supportHeight(),vertical:4.9,speed:this.groundSpeed,yaw:this.walker.yaw,launch:true};
+  }
   nearVehicle(){
     const [x,z]=this.walker.position;
     return [this.bike,this.plane].filter(Boolean).filter(v=>!v.airborne&&Math.hypot(v.x-x,v.z-z)<(v.type==='plane'?5:2.8))
@@ -41,10 +46,11 @@ export class Simulation {
     const p=key==='field'?[dest.x+3,dest.z]:[dest.x,dest.z];
     if(!this.walker.enterNearby(p,dest.yaw))return false;
     if(v)v.speed=0;
+    this.jump=null;this.groundSpeed=0;
     this.mode='foot';this.boarding=null;this.cameraYaw=this.walker.yaw;this.cameraPitch=0;return true;
   }
   interact(){
-    if(this.boarding)return;
+    if(this.boarding||this.jump)return;
     const v=this.vehicle;
     if(v){
       if(v.airborne||Math.abs(v.speed)>1.8){this.say(v.airborne?'降落并停稳后可离机':'刹停后按 F 下车');return;}
@@ -79,32 +85,82 @@ export class Simulation {
     const v=this.vehicle;
     if(!v){
       const run=k.run&&this.stamina>.02&&(k.forward||k.turn);
+      if(this.jump){this.stepJump(dt,k,run);return;}
       this.stamina=clamp(this.stamina+dt*(run?-.065:.035),0,1);
       if(k.forward||k.turn){
         this.walker.yaw=this.cameraYaw+Math.atan2(k.turn,k.forward);
+        const travel=this.walker.travel;
         this.walker.move(1,0,dt,run);
-      }else this.walker.rideEscalator?.(dt);
+        this.groundSpeed=(this.walker.travel-travel)/dt;
+      }else{this.groundSpeed=0;this.walker.rideEscalator?.(dt);}
       return;
     }
     if(v.type==='bike')this.ride(v,dt,k);else this.fly(v,dt,k);
     this.lookHold=Math.max(0,this.lookHold-dt);
     if(!this.lookHold)this.cameraYaw+=wrap(v.yaw-this.cameraYaw)*(-Math.expm1(-4*dt));
   }
+  stepJump(dt,k,run){
+    const j=this.jump,w=this.walker;
+    if(j.launch){
+      if(k.forward||k.turn){j.yaw=this.cameraYaw+Math.atan2(k.turn,k.forward);j.speed=run?8.4:2.1;}
+      j.launch=false;
+    }
+    w.yaw=j.yaw;
+    if(j.speed>0){
+      const position=w.position,point=w.supportPoint,y=w.supportY,travel=w.travel;
+      w.move(1,0,dt*clamp(j.speed/8.4,0,1),true);
+      if(w.canStand&&!w.canStand(w.position,Math.max(w.supportHeight(),j.y))){
+        w.position=position;w.supportPoint=point;w.supportY=y;w.travel=travel;w.moving=false;
+      }
+    }
+    const next=j.y+j.vertical*dt-.5*12.5*dt*dt;
+    if(j.vertical>0&&w.canStand&&!w.canStand(w.position,next)){j.vertical=0;}
+    else{j.y=next;j.vertical-=12.5*dt;}
+    if(j.vertical<=0&&j.y<=w.supportHeight()){this.jump=null;this.groundSpeed=0;}
+  }
   ride(v,dt,k){
     const w=this.walker,slope=(w.surface(v.x+Math.sin(v.yaw)*.8,v.z-Math.cos(v.yaw)*.8)-v.y)/.8;
-    const accel=k.forward>0?4.2:k.forward<0?-9:0;
-    v.speed=clamp(v.speed+(accel-.46-.035*v.speed*v.speed-4*clamp(slope,-.5,.5))*dt,0,11.5);
+    const pedal=k.forward>0||(k.run&&k.forward===0);
+    const planting=k.forward<0&&v.speed<=0&&!(v.reverseWait>0);
+    v.footPush=(v.footPush||0)+((planting||v.speed<0?1:0)-(v.footPush||0))*(-Math.expm1(-11*dt));
+    if(!v.footStroke)v.footStroke={travel:0,returning:false,recovery:0};
+    const stroke=v.footStroke;
+    if(v.footPush<.02){stroke.travel=0;stroke.returning=false;stroke.recovery=0;}
+    if(stroke.returning){
+      stroke.recovery=Math.min(1,stroke.recovery+dt/.32);
+      if(stroke.recovery===1){stroke.travel=0;stroke.returning=false;stroke.recovery=0;}
+    }
+    if(this.stamina>=.22)v.winded=false;
+    if(this.stamina<=.02)v.winded=true;
+    v.sprinting=!!(k.run&&pedal&&v.speed>=0&&!v.winded);
+    this.stamina=clamp(this.stamina+dt*(v.sprinting?-.09:.05),0,1);
+    if(k.forward<0){
+      if(v.speed>0){v.speed=Math.max(0,v.speed-9*dt);v.reverseWait=.28;}
+      else if(v.reverseWait>0)v.reverseWait=Math.max(0,v.reverseWait-dt);
+      else if(v.footPush>.85){
+        if(stroke.returning)v.speed=Math.min(0,v.speed+.95*dt);
+        else v.speed+=(-1.03-v.speed)*(-Math.expm1(-8*dt));
+      }
+    }else{
+      v.reverseWait=0;
+      if(v.speed<0)v.speed=Math.min(0,v.speed+(pedal?8:5)*dt);
+      else{
+        const drive=pedal?(v.sprinting?8.6:4.2):0;
+        v.speed=clamp(v.speed+(drive-.46-.035*v.speed*v.speed-4*clamp(slope,-.5,.5))*dt,0,15.5);
+      }
+    }
     v.steer+=(k.turn*.55-v.steer)*(-Math.expm1(-7*dt));
     v.yaw+=v.steer*Math.min(v.speed/1.1,3.25)*dt;
-    const [fx,fz]=direction(v.yaw),d=v.speed*dt,n=Math.max(1,Math.ceil(d/.16));
+    const [fx,fz]=direction(v.yaw),d=v.speed*dt,n=Math.max(1,Math.ceil(Math.abs(d)/.16));
     for(let i=0;i<n;i++){
       const q=[v.x+fx*d/n,v.z+fz*d/n];
       if(!d)break;
       if(!w.clear(q,.43)||Math.abs(w.surface(...q)-v.y)>.21||!w.tryStep(q)){if(v.speed>5)this.health=Math.max(.2,this.health-v.speed*.015);v.speed=0;break;}
       v.x=q[0];v.z=q[1];v.y=w.supportHeight();v.phase+=d/n/.34;
+      if(d<0&&!stroke.returning){stroke.travel-=d/n;if(stroke.travel>=.46)stroke.returning=true;}
     }
-    if(k.forward>0)v.crank=((v.crank||0)+v.speed*dt*1.32)%(Math.PI*2);
-    v.bank+=(v.steer*Math.min(v.speed/13,.42)-v.bank)*(-Math.expm1(-5*dt));
+    if(pedal&&v.speed>0)v.crank=((v.crank||0)+Math.min(v.sprinting?14:9,v.speed*1.32)*dt)%(Math.PI*2);
+    v.bank+=(v.steer*clamp(v.speed/13,0,.42)+.035*v.footPush-v.bank)*(-Math.expm1(-5*dt));
   }
   fly(v,dt,k){
     const w=this.walker;
@@ -135,7 +191,7 @@ export class Simulation {
     if(!v||v.type==='bike'){
       const yaw=w.yaw,pitch=w.pitch;
       w.yaw=this.cameraYaw;w.pitch=this.cameraPitch;w.thirdDistance=v?5.5:3.9;
-      const c=w.thirdCamera();w.yaw=yaw;w.pitch=pitch;return c;
+      const c=w.thirdCamera();w.yaw=yaw;w.pitch=pitch;c.target[1]+=.42*this.jumpHeight;return c;
     }
     const [fx,fz]=direction(this.cameraYaw),range=14+v.speed*.075,angle=.18-this.cameraPitch;
     const dx=-fx*range*Math.cos(angle),dy=1.2+range*Math.sin(angle),dz=-fz*range*Math.cos(angle);

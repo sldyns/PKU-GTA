@@ -25,7 +25,30 @@ def libraries(bundle):
     source = bundle.read_text()
     if source.count(MARKER) != 1 or not source.rstrip().endswith("})(YY);"):
         raise ValueError("Upstream viewer entry changed. Review the game adapter before syncing.")
-    return source.partition(MARKER)[0]
+    runtime = source.partition(MARKER)[0]
+    anchor = "const optical=(b.resource?.opticalCrowns"
+    if runtime.count(anchor) == 1:
+        runtime = runtime.replace(anchor, "const optical=this.gameScenery?.select(b,context,result.count,stream)||" + anchor.split("=", 1)[1])
+    hooks = {
+        "program(v,f,deferStatus=false){": """gameStaticProgram(rewrite,primary){
+ const src=typeof pickR5Sources==='undefined'?null:pickR5Sources.get((primary&&this.primaryOpaque?this.primaryOpaque:this.main).p);
+ return src?this.program(rewrite(src.vertex),src.fragment):null;
+ }
+ program(v,f,deferStatus=false){""",
+        "if(cooperative&&++batch%16===0)yield;": "if(cooperative&&++batch%16===0)yield; if(this.gameScenery?.batches?.replaces(b,context)||this.gameScenery?.walls?.hidden(b,gameDepth))continue;",
+        "const crossingPlanes=[];": "const crossingPlanes=[];const gameDepth=this.gameScenery?.walls?.forView(context);",
+    }
+    mirror = {
+        "if(mainVisible.hasWater&&(use?refresh:": "if(mainVisible.hasWater&&(use||this.gameScenery?.mirror?.needs(camera,state)!==false)&&(use?refresh:",
+        "this.draw(this.main,this.vp,camera.eye,0);": "this.draw(this.main,this.vp,camera.eye,0); if(!use)this.gameScenery?.mirror?.observe(camera,mainVisible);",
+    }
+    if all(runtime.count(key) == 1 for key in mirror):
+        for key, replacement in mirror.items():
+            runtime = runtime.replace(key, replacement)
+    if all(runtime.count(key) == 1 for key in hooks):
+        for key, replacement in hooks.items():
+            runtime = runtime.replace(key, replacement)
+    return runtime
 
 def inventory(root):
     return {p.relative_to(root).as_posix(): digest(p) for p in sorted(root.rglob("*"))
@@ -66,14 +89,37 @@ def sync(upstream):
         lock = dict(repository=UPSTREAM, checkoutHeadAtImport=head, version=manifest["version"],
                     sceneSourceHash=manifest["sceneSourceHash"], scripts=scripts, files=files)
         (stage / "campus.lock.json").write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n")
-        backup = Path(tmp) / "previous"
-        if CAMPUS.exists():
-            CAMPUS.rename(backup)
+        scenery = ROOT / "art" / "scenery"
+        catalog = scenery / "catalog.json"
+        refresh = not catalog.exists() or json.loads(catalog.read_text())["scene"] != manifest["sceneSourceHash"]
+        replacements = [(stage, CAMPUS)]
+        if refresh:
+            node = shutil.which("node")
+            if node and (ROOT / "node_modules" / "meshoptimizer").is_dir():
+                output = Path(tmp) / "scenery"
+                baked = subprocess.run([node, str(ROOT / "scripts" / "scenery-lod.mjs"),
+                                        str(stage / "assets" / "runtime" / "scene"), str(output)])
+                if baked.returncode == 0:
+                    replacements.append((output, scenery))
+                else:
+                    print("Distance mesh generation failed; this scene will use native campus geometry.")
+            else:
+                print("Campus imported with native scenery. Run npm ci and npm run build:scenery for distance batches.")
+        # Publish both verified sets together, restoring the previous set on failure.
+        installed, backups = [], []
         try:
-            stage.rename(CAMPUS)
+            for source, dest in replacements:
+                if dest.exists():
+                    backup = Path(tmp) / ("previous-" + dest.name)
+                    dest.rename(backup)
+                    backups.append((backup, dest))
+                source.rename(dest)
+                installed.append(dest)
         except BaseException:
-            if backup.exists():
-                backup.rename(CAMPUS)
+            for dest in reversed(installed):
+                dest.rename(Path(tmp) / ("failed-" + dest.name))
+            for backup, dest in reversed(backups):
+                backup.rename(dest)
             raise
         print(f"Imported {len(files)} files, PKU-3D {manifest['version']}, scene {manifest['sceneSourceHash'][:12]}")
 

@@ -7,8 +7,8 @@ import struct
 import sys
 
 src = Path(sys.argv[1]).read_bytes()
-actors = {'88b282a080bc1d35d17f9b428afdd14404abda84e0f651424db4fa7e1dbb6ce5':'student',
-         '8f4a07abd526c5bbd06ecedeea939ef493d513deeb49861d26b59a6ab5ae4e36':'visitor'}
+actors = {'88b282a080bc1d35d17f9b428afdd14404abda84e0f651424db4fa7e1dbb6ce5':'visitor',
+         '8f4a07abd526c5bbd06ecedeea939ef493d513deeb49861d26b59a6ab5ae4e36':'student'}
 actor = actors[hashlib.sha256(src).hexdigest()]
 length, = struct.unpack_from('<I', src, 12)
 doc = json.loads(src[20:20 + length])
@@ -49,9 +49,10 @@ def take(key, idx):
             p['attributes'] = {k:take('accessors',v) for k,v in p['attributes'].items()}
             p['material'] = take('materials',p['material'])
     return result
+outfit = {'Body', 'Hair', 'Skin_tee', 'Top_tee', 'Trousers', 'Shoes'} if actor == 'student' else {'Body', 'Hair', 'Skin_original', 'Outfit_original'}
 for node in out['nodes']:
     if 'mesh' in node:
-        if node['name'] in ['Body','Hair','Skin_original','Outfit_original']:
+        if node['name'] in outfit:
             node['mesh'] = take('meshes',node['mesh'])
         else:
             for k in ['mesh','skin','weights']:
@@ -63,6 +64,11 @@ for clip in out['animations']:
     for s in clip['samplers']:
         for k in ['input','output']:
             s[k] = take('accessors',s[k])
+if actor == 'student':
+    top = next(m for m in out['materials'] if m['name'] == 'Top_tee')
+    top['pbrMetallicRoughness']['baseColorFactor'] = [.29, .035, .052, 1]
+    trousers = next(m for m in out['materials'] if m['name'] == 'Trousers')
+    trousers['pbrMetallicRoughness']['baseColorFactor'] = [.045, .068, .105, 1]
 out['buffers'] = [{'byteLength':len(payload)}]
 raw = json.dumps(out, separators=(',',':')).encode()
 raw += b' ' * (-len(raw) % 4)

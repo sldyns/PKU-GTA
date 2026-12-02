@@ -27,7 +27,12 @@ export class Surroundings{
     return new Surroundings(e,meta,bytes);
   }
   constructor(e,meta,bytes){
-    this.engine=e;this.meta=meta;const g=e.gl,p=this.program=g.createProgram();
+    this.engine=e;this.meta=meta;
+    for(const group of meta.groups){
+      const [x0,z0,x1,z1]=group.bounds;
+      group.reflectionBox=[(x0+x1)*.5,80,(z0+z1)*.5,(x1-x0)*.5+80,85,(z1-z0)*.5+80];
+    }
+    const g=e.gl,p=this.program=g.createProgram();
     for(const [type,src] of [[g.VERTEX_SHADER,vert],[g.FRAGMENT_SHADER,frag]]){const s=g.createShader(type);g.shaderSource(s,src);g.compileShader(s);if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(s));g.attachShader(p,s);g.deleteShader(s);}
     g.linkProgram(p);if(!g.getProgramParameter(p,g.LINK_STATUS))throw Error(g.getProgramInfoLog(p));
     this.u=Object.fromEntries(['vp','eye','sun','sky','campus','hdr'].map(k=>[k,g.getUniformLocation(p,k)]));this.vao=g.createVertexArray();this.buffer=g.createBuffer();g.bindVertexArray(this.vao);g.bindBuffer(g.ARRAY_BUFFER,this.buffer);g.bufferData(g.ARRAY_BUFFER,new Uint8Array(bytes,0,meta.vertexBytes),g.STATIC_DRAW);
@@ -35,11 +40,12 @@ export class Surroundings{
     for(const [i,[size,type,normalized,offset]] of [[3,g.SHORT,false,0],[3,g.BYTE,true,6],[3,g.UNSIGNED_BYTE,true,9],[1,g.UNSIGNED_BYTE,false,12]].entries()){g.enableVertexAttribArray(i);g.vertexAttribPointer(i,size,type,normalized,16,offset);}
     g.bindVertexArray(null);
   }
-  draw(vp,eye){
+  draw(vp,eye,pass){
     const e=this.engine,g=e.gl,u=this.u,planes=YY.M.frustum(vp);g.useProgram(this.program);g.bindVertexArray(this.vao);
     g.uniformMatrix4fv(u.vp,false,vp);g.uniform3fv(u.eye,eye);g.uniform3fv(u.sun,e.sun);g.uniform3fv(u.sky,e.fogSky);g.uniform4fv(u.campus,this.meta.campus);g.uniform1f(u.hdr,Number(e.hdr));
     const cull=g.isEnabled(g.CULL_FACE);g.disable(g.CULL_FACE);
-    for(const {start,count,bounds:b} of this.meta.groups){
+    for(const {start,count,bounds:b,reflectionBox} of this.meta.groups){
+      if(pass===3&&e.reflectedActorVisible&&!e.reflectedActorVisible(vp,reflectionBox))continue;
       if(planes.some(p=>p[0]*(p[0]>0?b[2]+80:b[0]-80)+p[1]*(p[1]>0?165:-5)+p[2]*(p[2]>0?b[3]+80:b[1]-80)+p[3]<0))continue;
       g.drawElements(g.TRIANGLES,count,g.UNSIGNED_INT,start*4);
     }

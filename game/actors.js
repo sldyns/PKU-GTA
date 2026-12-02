@@ -176,7 +176,7 @@ export class Actors{
     {
       const w=sim.walker,[x,z]=w.position,v=sim.vehicle,pilot=v?.type==='plane';
       const side=pilot?-.25:0;
-      active.push({m:this.models.student,x:(v?.x??x)+side*Math.cos(v?.yaw||0),y:v?.y??w.supportHeight(),z:(v?.z??z)+side*Math.sin(v?.yaw||0),yaw:v?.yaw??w.yaw,pitch:v?.pitch??0,bank:v?.bank??0,ground:!pilot});
+      active.push({m:this.models.student,x:(v?.x??x)+side*Math.cos(v?.yaw||0),y:v?.y??(w.supportHeight()+sim.jumpHeight),floorY:v?.y??w.supportHeight(),z:(v?.z??z)+side*Math.sin(v?.yaw||0),yaw:v?.yaw??w.yaw,pitch:v?.pitch??0,bank:v?.bank??0,ground:!pilot});
     }
     // Include the projected ground shadow when rejecting an entire actor group.
     const planes=window.YY.M.frustum(vp);
@@ -192,7 +192,7 @@ export class Actors{
     g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,e.shadowTarget.tex);g.activeTexture(g.TEXTURE4);g.bindTexture(g.TEXTURE_2D,this.palette);
     if(pass===0){
       g.enable(g.BLEND);g.blendFunc(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA);g.depthFunc(g.LESS);
-      for(const v of visible)if(v.ground&&Math.hypot(v.x-eye[0],v.z-eye[2])<36){this.place(v.x,v.y,v.z,v.yaw,v.pitch,v.bank);g.uniform1f(u.floorY,v.y);this.paint(v.m,true);}
+      for(const v of visible)if(v.ground&&Math.hypot(v.x-eye[0],v.z-eye[2])<36){this.place(v.x,v.y,v.z,v.yaw,v.pitch,v.bank);g.uniform1f(u.floorY,v.floorY??v.y);this.paint(v.m,true);}
       g.depthFunc(g.LEQUAL);g.disable(g.BLEND);
     }
     for(const v of visible){this.place(v.x,v.y,v.z,v.yaw,v.pitch,v.bank);this.paint(v.m,false);}

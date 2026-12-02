@@ -37,7 +37,7 @@ export class PlayerPose{
   }
   update(sim,dt){
     const {walker:w}=sim,travel=w.travel-this.lastTravel;this.lastTravel=w.travel;
-    const ground=sim.mode==='foot'&&!sim.boarding;
+    const ground=sim.mode==='foot'&&!sim.boarding&&!sim.jump;
     const speed=ground?Math.min(8.4,travel/Math.max(dt,.001)):0;
     this.weight+=(Number(speed>.1)-this.weight)*(-Math.expm1(-12*dt));
     this.runWeight+=(Number(speed>3.5&&!!this.run)-this.runWeight)*(-Math.expm1(-11*dt));
@@ -45,14 +45,27 @@ export class PlayerPose{
     this.walk.setEffectiveWeight(this.weight*(1-this.runWeight));this.idle.setEffectiveWeight(1-this.weight);
     this.walk.timeScale=Math.max(1,Math.min(2.65,speed/1.55));this.mixer.update(dt);
     const h=this.bones.Hips;h.position.x=this.relaxed.x;h.position.z=this.relaxed.z;
+    if(sim.jump){
+      this.root.updateMatrixWorld(true);
+      const tuck=Math.min(1,sim.jumpHeight*1.55);
+      for(const [i,side] of ['Left','Right'].entries()){
+        const b=this.bones,stride=sim.jump.speed>.5?(i===0?.24:-.24):0;
+        worldTurn(b[side+'UpLeg'],swing.setFromAxisAngle(axis,(-.54-stride)*tuck));
+        worldTurn(b[side+'Leg'],swing.setFromAxisAngle(axis,(1.04+stride)*tuck));
+        worldTurn(b[side+'Arm'],swing.setFromAxisAngle(axis,(-.46+stride)*tuck));
+        worldTurn(b[side+'ForeArm'],swing.setFromAxisAngle(axis,-.45*tuck));
+      }
+    }
     const pilot=sim.mode==='plane'||sim.boarding?.vehicle.type==='plane';
     let sit=sim.mode==='bike'||sim.mode==='plane'?1:0;
     if(sim.boarding)sit=sim.boarding.exit?1-sim.boarding.elapsed/.42:sim.boarding.elapsed/.42;
     sit=Math.max(0,Math.min(1,sit));
     if(sit){
-      h.position.z+=((pilot?.07:-.19)-h.position.z)*sit;h.position.y+=((pilot?1.27:.998)-h.position.y)*sit;
+      const push=pilot?0:(sim.bike?.footPush||0),effort=sim.mode==='bike'&&sim.bike.sprinting ? .12 : 0;
+      h.position.x-=.037*push;
+      h.position.z+=((pilot?.07:-.19+.21*push)-h.position.z)*sit;h.position.y+=((pilot?1.27:.998-.16*push)-h.position.y)*sit;
       this.root.updateMatrixWorld(true);
-      worldTurn(this.bones.Spine,swing.setFromAxisAngle(axis,(pilot?.06:.32)*sit));
+      worldTurn(this.bones.Spine,swing.setFromAxisAngle(axis,(pilot?.06:.32-.12*push+effort)*sit));
       worldTurn(this.bones.Spine1,swing.setFromAxisAngle(axis,(pilot?.03:.17)*sit));
       worldTurn(this.bones.Neck,swing.setFromAxisAngle(axis,(pilot?-.03:-.23)*sit));
       for(const [i,side] of ['Left','Right'].entries()){
@@ -60,6 +73,14 @@ export class PlayerPose{
         const phase=(sim.bike?.crank||0)+(i===0?Math.PI:0);
         const foot=b[side+'Foot'],hand=b[side+'Hand'];
         const t=this.targets[0].set(sign*.117,.34-.1725*Math.sin(phase),-.073+.1725*Math.cos(phase));
+        // The left shoe stays on its original crank. The right ankle is fixed
+        // against the ground during the push, then lifts and reaches back.
+        if(push&&side==='Right'){
+          const stroke=sim.bike.footStroke,returning=stroke?.recovery||0;
+          const smooth=returning*returning*(3-2*returning);
+          const z=-.23+(stroke?.travel||0)*(1-smooth);
+          t.lerp(scratch[9].set(-.235,.09+.115*Math.sin(Math.PI*returning),z),push);
+        }
         const handTarget=this.targets[1].set(sign*.19,.89,.41);
         if(pilot){t.set(sign*.15,.69,.50);handTarget.set(sign*.16,1.49,.46);}
         if(sit<1){t.lerp(foot.getWorldPosition(scratch[9]),1-sit);handTarget.lerp(hand.getWorldPosition(scratch[9]),1-sit);}
