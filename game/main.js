@@ -39,22 +39,28 @@ function syncHud(force=false){
   const now=performance.now();if(!force&&document.body.dataset.mode===sim.mode&&now-lastHud<110)return;lastHud=now;
   const v=sim.vehicle,mode=sim.mode,[x,z]=sim.position;
   document.body.dataset.mode=mode;
-  $('mode-label').textContent=mode==='foot'?'':mode==='bike'?'公路自行车':'轻型螺旋桨飞机';
-  $('speed').textContent=v?(v.speed<0?'倒车　':'')+Math.round(Math.abs(v.speed)*3.6)+' km/h'+(mode==='plane'?'　'+Math.max(0,Math.round(v.y-sim.walker.ground(x,z)))+' m':''):'';
+  $('mode-label').textContent={foot:'',bike:'公路自行车',heli:'云雀直升机',parachute:'跳伞滑翔'}[mode];
+  const altitude=Math.max(0,Math.round((sim.descent?.y??v?.y??0)-sim.walker.ground(x,z)));
+  $('speed').textContent=v?(v.speed<0?'倒车　':'')+Math.round(Math.abs(v.speed)*3.6)+' km/h'+(mode==='heli'?'　'+altitude+' m':''):sim.descent?altitude+' m':'';
   $('health-bar').style.setProperty('--level',Math.round(sim.health*100)+'%');
   $('energy-bar').style.setProperty('--level',Math.round(sim.stamina*100)+'%');
   $('bearing').textContent=['北','东北','东','东南','南','西南','西','西北'][(Math.round(sim.cameraYaw/(Math.PI/4))%8+8)%8];
   const clock=Math.floor(state.hour*60)%1440;$('status').querySelector('time').textContent=String(Math.floor(clock/60)).padStart(2,'0')+':'+String(clock%60).padStart(2,'0');
   const near=!v&&sim.nearVehicle(),touch=matchMedia('(pointer:coarse)').matches;
   const use=touch?'交互':'F';
-  const guidance=mode==='bike'?(touch?'▲ 蹬踏 · 加速冲刺 · ▼ 刹车／倒车':'W 蹬踏 · Shift 加速 · S 刹车／脚撑倒车'):mode==='plane'?(touch?'▲ 加速 · 升降键控制高度':'W 加油 · R 拉升 · C 下降'):(touch?'方向键移动 · 点跳跃起跳':'WASD 移动 · Shift 奔跑 · 空格跳跃');
-  const prompt=sim.time<sim.noticeUntil?sim.notice:near?use+'　'+(near.type==='bike'?'骑自行车':'登上云雀'):now<nextGreeting?guidance:mode==='plane'&&v.speed<17&&!v.airborne?(touch?'▲ 加速　·　升 起飞':'W 加速　·　R 拉升起飞'):'';
+  const guidance=mode==='bike'?(touch?'▲ 蹬踏 · 加速冲刺 · ▼ 刹车／倒车':'W 蹬踏 · Shift 加速 · S 刹车／脚撑倒车'):(touch?'方向键移动 · 点跳跃起跳':'WASD 移动 · Shift 奔跑 · 空格跳跃');
+  let prompt='';
+  if(sim.time<sim.noticeUntil)prompt=sim.notice;
+  else if(near)prompt=use+'　'+(near.type==='bike'?'骑自行车':'登上云雀直升机');
+  else if(mode==='heli')prompt=v.airborne?(touch?'升降键调高度 · 点「跳伞」离机':'F　跳伞　·　R / C 升降'):(touch?'按住「升」垂直起飞':'R　垂直起飞');
+  else if(sim.descent)prompt=touch?'◀ ▶ 转向　·　▼ 减速着陆':'A / D 转向　·　W 前滑　·　S 减速着陆';
+  else if(now<nextGreeting)prompt=guidance;
   if($('prompt').dataset.message!==prompt){
     const el=$('prompt');el.replaceChildren();el.dataset.message=prompt;
     const split=prompt.indexOf('　');
     if(split>0&&split<6){const key=document.createElement('kbd');key.textContent=prompt.slice(0,split);el.append(key,document.createTextNode(prompt.slice(split+1)));}else el.textContent=prompt;
   }
-  $('use').textContent=v?'离开':'交互';$('boost').textContent=mode==='bike'?'加速':'跑';$('boost').hidden=mode==='plane';$('jump').hidden=mode!=='foot';
+  $('use').hidden=!!sim.descent;$('use').textContent=mode==='heli'&&v.airborne?'跳伞':v?'离开':'交互';$('boost').textContent=mode==='bike'?'加速':'跑';$('boost').hidden=mode==='heli'||mode==='parachute';$('jump').hidden=mode!=='foot';
   const district=map.district(x,z);
   $('street').textContent=district;
   if(map.pin){const gap=Math.hypot(x-map.pin.x,z-map.pin.z);$('route-readout').textContent=gap<9?'已到达 · '+map.pin.label:map.pin.label+'　'+(gap<1000?Math.round(gap)+' m':(gap/1000).toFixed(1)+' km');}else $('route-readout').textContent='';
@@ -76,7 +82,7 @@ function tick(now){
     state.hour=10.5+Math.floor(Math.min(570,sim.time/5))/60;
     sound.update(sim);syncHud();
     if(!engine.frameAvailable())return;
-    state.firstPerson=sim.mode!=='plane';state.walkView=sim.mode==='foot'?'third':'first';
+    state.firstPerson=sim.mode!=='heli'&&!sim.descent;state.walkView=sim.mode==='foot'?'third':'first';
     engine.people.setPlayer(null);
     engine.people.setMotion(dt,!motion.matches);
     const camera=sim.camera();
@@ -111,7 +117,7 @@ async function boot(){
       if(start&&Object.hasOwn(PLACES,start))sim.travelTo(start);
     }
     if(previous){
-      Object.assign(sim,{bike:previous.bike,plane:previous.plane,mode:previous.mode,time:previous.time,stamina:previous.stamina,jump:previous.jump,groundSpeed:previous.groundSpeed,health:previous.health,recoveries:previous.recoveries||0,cameraYaw:previous.cameraYaw,cameraPitch:previous.cameraPitch});
+      Object.assign(sim,{bike:previous.bike,heli:previous.heli,descent:previous.descent,boarding:previous.boarding,mode:previous.mode,time:previous.time,stamina:previous.stamina,jump:previous.jump,groundSpeed:previous.groundSpeed,health:previous.health,recoveries:previous.recoveries||0,cameraYaw:previous.cameraYaw,cameraPitch:previous.cameraPitch});
       w.position=[...previous.walker.position];w.yaw=previous.walker.yaw;w.travel=previous.walker.travel;w.supportY=previous.walker.supportFloor();w.supportPoint=w.position;
     }
     map=new CampusMap(Y.CAMPUS,campus);report('正在准备角色与载具…');
@@ -127,7 +133,7 @@ async function boot(){
   }catch(e){if(version===generation){next?.dispose();engine=null;showFailure(e);}}finally{warm?.dispose();}
 }
 // Read-only telemetry for local verification and performance captures.
-Object.defineProperty(window,'PKUGTA',{get(){return ready?{mode:sim.mode,position:[...sim.position],heading:sim.heading,height:sim.vehicle?.y??(sim.walker.supportHeight()+sim.jumpHeight),jumpHeight:sim.jumpHeight,jumping:!!sim.jump,sprinting:sim.mode==='bike'&&!!sim.bike.sprinting,stamina:sim.stamina,speed:sim.vehicle?.speed??0,airborne:sim.plane.airborne,bike:{x:sim.bike.x,z:sim.bike.z},plane:{x:sim.plane.x,z:sim.plane.z},sceneHash:YY.SCENE_PACKAGE46.sourceHash,renderedTriangles:engine.stats.drawnTriangles+(engine.gameScenery?.batches?.mainTriangles||0),quality:engine.qualityPreset,simulationSeconds:sim.time,readyTime,recoveries:sim.recoveries||0,actorTriangles:{...vehicles.counts},actorLod:{...vehicles.lod}}:null;}});
+Object.defineProperty(window,'PKUGTA',{get(){return ready?{mode:sim.mode,position:[...sim.position],heading:sim.heading,height:sim.descent?.y??sim.vehicle?.y??(sim.walker.supportHeight()+sim.jumpHeight),jumpHeight:sim.jumpHeight,jumping:!!sim.jump,sprinting:sim.mode==='bike'&&!!sim.bike.sprinting,stamina:sim.stamina,speed:sim.descent?.speed??sim.vehicle?.speed??0,airborne:!!(sim.descent||sim.vehicle?.airborne),canopy:sim.descent?.opening??0,bike:{x:sim.bike.x,z:sim.bike.z},heli:{x:sim.heli.x,z:sim.heli.z,y:sim.heli.y,returning:sim.heli.returning},sceneHash:YY.SCENE_PACKAGE46.sourceHash,renderedTriangles:engine.stats.drawnTriangles+(engine.gameScenery?.batches?.mainTriangles||0),quality:engine.qualityPreset,simulationSeconds:sim.time,readyTime,recoveries:sim.recoveries||0,actorTriangles:{...vehicles.counts},actorLod:{...vehicles.lod}}:null;}});
 addEventListener('resize',resize);addEventListener('blur',resetInput);document.addEventListener('visibilitychange',()=>{resetInput();if(document.hidden){cancelAnimationFrame(frame);frame=0;}else wake();});
 scene.addEventListener('webglcontextlost',e=>{e.preventDefault();generation++;ready=false;document.body.dataset.ready='recovering';resetInput();cancelAnimationFrame(frame);if(dialog.open)dialog.close();$('loading').hidden=false;$('hud').hidden=true;report('正在恢复校园画面…');vehicles?.dispose();city?.dispose();engine?.gameScenery?.dispose();engine?.dispose();engine=null;});
 scene.addEventListener('webglcontextrestored',boot);

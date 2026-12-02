@@ -56,8 +56,19 @@ export class PlayerPose{
         worldTurn(b[side+'ForeArm'],swing.setFromAxisAngle(axis,-.45*tuck));
       }
     }
-    const pilot=sim.mode==='plane'||sim.boarding?.vehicle.type==='plane';
-    let sit=sim.mode==='bike'||sim.mode==='plane'?1:0;
+    if(sim.descent){
+      const j=sim.descent,b=this.bones;
+      this.root.updateMatrixWorld(true);
+      for(const [i,side] of ['Left','Right'].entries()){
+        const sign=i===0?1:-1;
+        const hand=this.targets[0].set(sign*(.55-.18*j.opening),1.45+.26*j.opening,.13);
+        chain(b[side+'Arm'],b[side+'ForeArm'],b[side+'Hand'],hand,this.poles[0].set(sign,-.46,-.1));
+        worldTurn(b[side+'UpLeg'],swing.setFromAxisAngle(axis,(-.27-.12*j.opening)*(i?1:.72)));
+        worldTurn(b[side+'Leg'],swing.setFromAxisAngle(axis,.43+.17*j.opening));
+      }
+    }
+    const pilot=sim.mode==='heli'||sim.boarding?.vehicle.type==='heli';
+    let sit=sim.mode==='bike'||sim.mode==='heli'?1:0;
     if(sim.boarding)sit=sim.boarding.exit?1-sim.boarding.elapsed/.42:sim.boarding.elapsed/.42;
     sit=Math.max(0,Math.min(1,sit));
     if(sit){

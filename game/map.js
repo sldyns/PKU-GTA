@@ -29,7 +29,7 @@ export class CampusMap {
     const [x,z]=sim.position;
     if(this.routePin===this.pin&&this.routeMode===sim.mode&&(!this.pin||Math.hypot(x-this.routeX,z-this.routeZ)<42))return;
     this.routePin=this.pin;this.routeMode=sim.mode;this.routeX=x;this.routeZ=z;this.route=null;
-    if(this.pin&&sim.mode!=='plane'){
+    if(this.pin&&!['heli','parachute'].includes(sim.mode)){
       const r=window.YY.WalkNetwork.plan(this.campus,[x,z],[this.pin.x,this.pin.z]);
       if(r?.points?.length>1&&!r.mapOnly)this.route=r.points;
     }
@@ -40,14 +40,14 @@ export class CampusMap {
     const ctx=canvas.getContext('2d'),[a,b,c,d]=this.bounds,[x,z]=sim.position;
     if(full){const rect=canvas.getBoundingClientRect(),ratio=Math.min(devicePixelRatio,2);canvas.width=Math.max(2,rect.width*ratio);canvas.height=Math.max(2,rect.height*ratio);}
     const w=canvas.width,h=canvas.height,angle=full?0:sim.cameraYaw;
-    const scale=full?Math.min(w/(c-a),h/(d-b))*.94*this.zoom:w/(sim.mode==='plane'?620:152);
+    const scale=full?Math.min(w/(c-a),h/(d-b))*.94*this.zoom:w/(['heli','parachute'].includes(sim.mode)?620:152);
     const px=full?(a+c)/2+this.pan[0]:x,pz=full?(b+d)/2+this.pan[1]:z;
     const cos=Math.cos(angle),sin=Math.sin(angle);
     const point=(X,Z)=>[w/2+((X-px)*cos+(Z-pz)*sin)*scale,h/2+(-(X-px)*sin+(Z-pz)*cos)*scale];
     const ux=X=>w/2+(X-px)*scale,uz=Z=>h/2+(Z-pz)*scale;
     if(full){this.transform={w,h,px,pz,scale};}
     else{
-      const key=[x,z,sim.cameraYaw,sim.mode,sim.heading,sim.bike.x,sim.bike.z,sim.plane.x,sim.plane.z,this.pin?.x,this.pin?.z].join(',');
+      const key=[x,z,sim.cameraYaw,sim.mode,sim.heading,sim.bike.x,sim.bike.z,sim.heli.x,sim.heli.z,this.pin?.x,this.pin?.z].join(',');
       if(key===this.lastRadar)return;this.lastRadar=key;
     }
     ctx.fillStyle='#38443f';ctx.fillRect(0,0,w,h);ctx.save();ctx.translate(w/2,h/2);ctx.rotate(-angle);
@@ -57,7 +57,7 @@ export class CampusMap {
     if(full){ctx.font='bold '+Math.round(10*unit)+'px sans-serif';ctx.lineWidth=3*unit;ctx.strokeStyle='#303b35';ctx.fillStyle='#f2f0dd';
       for(const p of this.landmarks){const X=ux(p.centre[0]),Z=uz(p.centre[1]);ctx.strokeText(p.name,X+4,Z-3);ctx.fillText(p.name,X+4,Z-3);}
     }
-    for(const v of [sim.bike,sim.plane]){
+    for(const v of [sim.bike,sim.heli]){
       if(v===sim.vehicle)continue;let [X,Z]=point(v.x,v.z);
       if(!full){const dx=X-w/2,dz=Z-h/2,ratio=Math.max(Math.abs(dx)/(w*.47),Math.abs(dz)/(h*.445),1);X=w/2+dx/ratio;Z=h/2+dz/ratio;}
       ctx.save();ctx.translate(X,Z);ctx.beginPath();if(v.type==='bike')ctx.arc(0,0,4.5*unit,0,Math.PI*2);

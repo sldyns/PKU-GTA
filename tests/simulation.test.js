@@ -19,20 +19,42 @@ test('a pedestrian can approach and mount, pedal, brake and leave the bicycle at
 test('solid steps stop a bicycle before entering an obstacle',()=>{
   const s=world();board(s);const x=s.bike.x;s.walker.tryStep=()=>false;advance(s,1,{forward:1});assert.equal(s.bike.x,x);assert.equal(s.bike.speed,0);
 });
-test('the aircraft takes off, banks, lands and allows leaving only after braking',()=>{
-  const s=world();s.travelTo('field');board(s);assert.equal(s.mode,'plane');
-  advance(s,3,{forward:1,lift:1});assert.ok(s.plane.airborne);
-  const yaw=s.plane.yaw;advance(s,.5,{turn:1,lift:1});assert.ok(s.plane.yaw>yaw);
-  s.interact();assert.equal(s.mode,'plane');assert.equal(s.travelTo('lake'),false);
-  advance(s,4,{lift:-1});advance(s,4,{forward:-1});assert.equal(s.plane.airborne,false);
-  assert.equal(s.recoveries||0,0);board(s);assert.equal(s.mode,'foot');
+test('helicopter lifts vertically from the east lawn, hovers, turns and lands there',()=>{
+  const s=world();s.travelTo('field');assert.equal(s.nearVehicle(),undefined);
+  s.travelTo('east-lawn');board(s);assert.equal(s.mode,'heli');
+  const start=s.position,h=s.heli;
+  advance(s,2.5,{lift:1});assert.ok(h.y>10&&h.airborne);assert.deepEqual(s.position,start);
+  advance(s,2);const height=h.y,yaw=h.yaw;
+  advance(s,1,{turn:1});assert.ok(h.yaw>yaw+.8);assert.ok(Math.abs(height-h.y)<.03);assert.deepEqual(s.position,start);
+  advance(s,1,{forward:1});assert.ok(h.speed>7&&h.pitch<0);
+  advance(s,4);assert.equal(h.speed,0);advance(s,7,{lift:-1});
+  assert.equal(h.airborne,false);assert.equal(s.recoveries||0,0);board(s);assert.equal(s.mode,'foot');
 });
-test('a wing strike recovers at the field and clears flight motion',()=>{
-  const s=world();s.travelTo('field');board(s);advance(s,3,{forward:1,lift:1});
-  s.airspace.hits=()=>true;s.step(.02,idle);assert.equal(s.plane.x,PLACES.field.x);assert.equal(s.plane.airborne,false);assert.equal(s.plane.speed,0);assert.equal(s.recoveries,1);
+test('F in flight opens one steerable canopy and the vacant helicopter returns to the lawn',()=>{
+  const s=world();s.travelTo('east-lawn');board(s);advance(s,4,{lift:1});advance(s,1,{forward:1});
+  s.interact();const j=s.descent;assert.equal(s.mode,'parachute');assert.ok(s.heli.returning);assert.equal(s.vehicle,null);
+  assert.equal(s.travelTo('gate'),false);s.interact();s.startJump();assert.equal(s.descent,j);
+  const height=j.y,yaw=j.yaw;advance(s,1.1,{turn:1,forward:1});
+  assert.equal(j.opening,1);assert.ok(j.y<height&&j.yaw>yaw);
+  advance(s,2,{forward:-1});assert.ok(j.speed<2&&j.vertical>-2.1);
+  advance(s,32);assert.equal(s.mode,'foot');assert.equal(s.descent,null);assert.equal(s.heli.returning,false);
+  assert.equal(s.heli.x,PLACES['east-lawn'].x);assert.equal(s.heli.y,0);
+  const p=s.position;advance(s,.2,{forward:1});assert.notDeepEqual(s.position,p);
 });
-test('map travel leaves parked vehicles where the player left them',()=>{
-  const s=world();s.plane.x=50;s.plane.z=70;s.travelTo('field');assert.equal(s.plane.x,50);assert.equal(s.position[1],PLACES.field.z);assert.equal(s.nearVehicle(),undefined);
+test('low exits and parachute approaches over unwalkable areas both finish on valid ground',()=>{
+  const s=world();s.travelTo('east-lawn');board(s);advance(s,.6,{lift:1});assert.ok(s.heli.airborne);s.interact();advance(s,4);assert.equal(s.mode,'foot');
+  s.walker.allowed=([x])=>x>8;s.airspace.roof=(x)=>x<4?12:-Infinity;
+  s.deploy(0,0,19,0,0,0);
+  let redirected=false;for(let i=0;i<250;i++){
+    s.step(.01,idle);if(s.descent.x<4)assert.ok(s.descent.y>=12);else redirected=true;
+  }
+  assert.ok(redirected);
+  advance(s,12);assert.equal(s.mode,'foot');assert.ok(s.walker.allowed(s.position));
+});
+test('a rotor strike returns to the east lawn and parked aircraft keep their location on map travel',()=>{
+  const s=world();s.travelTo('east-lawn');board(s);advance(s,3,{lift:1});
+  s.airspace.hits=()=>true;s.step(.02,idle);assert.equal(s.heli.x,PLACES['east-lawn'].x);assert.equal(s.heli.airborne,false);assert.equal(s.heli.speed,0);assert.equal(s.recoveries,1);
+  board(s);s.heli.x=50;s.heli.z=70;s.travelTo('east-lawn');assert.equal(s.heli.x,50);assert.equal(s.nearVehicle(),undefined);
 });
 test('brake, plant the right foot, then push the bike backwards without moving its cranks',()=>{
   const s=world();board(s);advance(s,1,{forward:1});const b=s.bike;
@@ -63,4 +85,10 @@ test('jump respects a low ceiling and is unavailable during mounting or while ri
   for(let i=0;i<80;i++){s.step(.01,idle);peak=Math.max(peak,s.jumpHeight);}
   assert.ok(peak>.18&&peak<=.31);assert.equal(s.jump,null);
   s.interact();s.startJump();assert.equal(s.jump,null);advance(s,.5);s.startJump();assert.equal(s.jump,null);
+});
+test('open flight and gliding gain depth precision while obstructed chase cameras retain near detail',()=>{
+  const s=world();s.travelTo('east-lawn');board(s);s.heli.y=180;
+  assert.equal(s.camera().depthNear,2.2);s.airspace.blocked=()=>true;assert.equal(s.camera().depthNear,.15);
+  s.airspace.blocked=()=>false;s.heli.airborne=true;s.interact();assert.equal(s.camera().depthNear,2.2);
+  s.descent.y=2;assert.equal(s.camera().depthNear,.15);
 });

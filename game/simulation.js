@@ -5,30 +5,31 @@ export const PLACES = {
   gate: {x:-478, z:-150.5, yaw:1.87, label:'西校门'},
   lake: {x:-102, z:-76, yaw:.42, label:'未名湖'},
   'boya-shore': {x:79, z:-71, yaw:5.67, label:'博雅塔湖岸'},
+  'east-lawn': {x:382, z:-17, yaw:-1.15, label:'东侧门 · 恬园草坪'},
   field: {x:267, z:693, yaw:0, label:'五四运动场'}
 };
-const bikeName = '燕园单车', planeName = '燕园 · 云雀';
+const bikeName = '燕园单车', heliName = '云雀直升机';
 const direction = yaw => [Math.sin(yaw), -Math.cos(yaw)];
 function makeVehicle(type, p, y) {
-  return {type, name:type==='bike'?bikeName:planeName, x:p.x,z:p.z,y,yaw:p.yaw,
-    speed:0, bank:0,pitch:0, airborne:false,phase:0,steer:0};
+  return {type, name:type==='bike'?bikeName:heliName, x:p.x,z:p.z,y,yaw:p.yaw,
+    speed:0, bank:0,pitch:0, airborne:false,vertical:0,rotor:0,returning:false,phase:0,steer:0};
 }
 export class Simulation {
   constructor(walker, airspace) {
     this.walker=walker; this.airspace=airspace; this.mode='foot';
     this.health=1;this.stamina=1; this.cameraYaw=0; this.cameraPitch=0; this.notice=''; this.noticeUntil=0;
-    this.time=0; this.lookHold=0; this.boarding=null;this.jump=null;this.groundSpeed=0;
+    this.time=0; this.lookHold=0; this.boarding=null;this.jump=null;this.descent=null;this.groundSpeed=0;
     this.travelTo('gate');
-    const p=PLACES.field;
-    this.plane=makeVehicle('plane',p,walker.surface(p.x,p.z));
+    const p=PLACES['east-lawn'];
+    this.heli=makeVehicle('heli',p,walker.surface(p.x,p.z));
     const [x,z]=walker.position;
     const choices=[[1.30,1.88],[1.6,1.2],[-1,-1],[1.2,-1.4]];
     const [dx,dz]=choices.find(([a,b])=>walker.allowed([x+a,z+b])&&!walker.crosses([x,z],[x+a,z+b]))||[0,0];
     this.bike=makeVehicle('bike',{x:x+dx,z:z+dz,yaw:1.70},walker.surface(x+dx,z+dz));
   }
-  get vehicle(){return this.mode==='foot'?null:this[this.mode];}
-  get position(){const v=this.vehicle;return v?[v.x,v.z]:this.walker.position;}
-  get heading(){return this.vehicle?.yaw??this.walker.yaw;}
+  get vehicle(){return this.mode==='bike'?this.bike:this.mode==='heli'?this.heli:null;}
+  get position(){const v=this.vehicle;if(this.descent)return [this.descent.x,this.descent.z];return v?[v.x,v.z]:this.walker.position;}
+  get heading(){return this.descent?.yaw??this.vehicle?.yaw??this.walker.yaw;}
   get jumpHeight(){return this.jump?Math.max(0,this.jump.y-this.walker.supportHeight()):0;}
   startJump(){
     if(this.mode!=='foot'||this.boarding||this.jump)return;
@@ -36,37 +37,51 @@ export class Simulation {
   }
   nearVehicle(){
     const [x,z]=this.walker.position;
-    return [this.bike,this.plane].filter(Boolean).filter(v=>!v.airborne&&Math.hypot(v.x-x,v.z-z)<(v.type==='plane'?5:2.8))
+    if(this.mode!=='foot')return;
+    return [this.bike,this.heli].filter(Boolean).filter(v=>!v.airborne&&!v.returning&&Math.hypot(v.x-x,v.z-z)<(v.type==='heli'?5:2.8))
       .sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z))[0];
   }
   say(message,seconds=2){this.notice=message;this.noticeUntil=this.time+seconds;}
   travelTo(key){
     const dest=PLACES[key];if(!dest)return false;
     const v=this.vehicle;
-    if(v?.airborne){this.say('先降落，再切换出发点');return false;}
-    const p=key==='field'?[dest.x+3,dest.z]:[dest.x,dest.z];
-    if(!this.walker.enterNearby(p,dest.yaw))return false;
+    if(this.descent||v?.airborne){this.say('先降落，再切换出发点');return false;}
+    const lawn=key==='east-lawn',p=lawn?[dest.x+.45,dest.z-4.45]:[dest.x,dest.z];
+    const heading=lawn?Math.atan2(dest.x-1.6*Math.sin(dest.yaw)-p[0],p[1]-dest.z-1.6*Math.cos(dest.yaw)):dest.yaw;
+    if(!this.walker.enterNearby(p,heading))return false;
     if(v)v.speed=0;
     this.jump=null;this.groundSpeed=0;
     this.mode='foot';this.boarding=null;this.cameraYaw=this.walker.yaw;this.cameraPitch=0;return true;
   }
   interact(){
-    if(this.boarding||this.jump)return;
+    if(this.boarding||this.descent)return;
+    if(this.jump){
+      if(this.jumpHeight>2.5)this.deploy(...this.walker.position,this.jump.y,this.walker.yaw,this.jump.speed,this.jump.vertical);
+      return;
+    }
     const v=this.vehicle;
     if(v){
-      if(v.airborne||Math.abs(v.speed)>1.8){this.say(v.airborne?'降落并停稳后可离机':'刹停后按 F 下车');return;}
-      const reach=v.type==='plane'?3.1:.82;
+      if(v.type==='heli'&&v.airborne){
+        const side=[1,-1,0].find(sign=>{
+          const x=v.x+Math.cos(v.yaw)*1.75*sign,z=v.z+Math.sin(v.yaw)*1.75*sign;
+          return this.insideFlightArea(x,z)&&!this.airspace.blocked?.(x,v.y+1,z);
+        })??0;
+        this.deploy(v.x+Math.cos(v.yaw)*side*1.75,v.z+Math.sin(v.yaw)*side*1.75,v.y+.86,v.yaw,v.speed,Math.min(0,v.vertical));
+        this.descent.exitDrift=side*4;v.returning=true;v.climbing=true;v.returnHeight=Math.min(430,Math.max(85,v.y+10));return;
+      }
+      if(Math.abs(v.speed)>1.8){this.say('刹停后按 F 下车');return;}
+      const reach=v.type==='heli'?3.1:.82;
       const offsets=[1,-1,1.5,-1.5];
       for(const side of offsets){
         const p=[v.x+Math.cos(v.yaw)*reach*side,v.z+Math.sin(v.yaw)*reach*side];
         if(!this.walker.allowed(p)||this.walker.canStand&&!this.walker.canStand(p)||this.walker.crosses([v.x,v.z],p))continue;
         v.speed=0;this.walker.position=[v.x,v.z];this.walker.supportPoint=null;this.walker.yaw=v.yaw;this.walker.resetCamera();
         this.boarding={vehicle:v,elapsed:0,from:[v.x,v.z],to:p,exit:true};
-        this.mode='foot';this.cameraYaw=v.yaw;this.cameraPitch=0;this.say(v.type==='plane'?'已离机':'已下车',1);return;
+        this.mode='foot';this.cameraYaw=v.yaw;this.cameraPitch=0;this.say(v.type==='heli'?'已离机':'已下车',1);return;
       }
       this.say('这里太窄，请换一侧空地');return;
     }
-    const next=this.nearVehicle();if(!next){this.say('走近自行车或飞机后按 F');return;}
+    const next=this.nearVehicle();if(!next){this.say('走近自行车或直升机后按 F');return;}
     this.boarding={vehicle:next,elapsed:0,from:[...this.walker.position]};
     this.say(next.name,1.1);
   }
@@ -74,6 +89,11 @@ export class Simulation {
   step(dt,k){
     if(!dt)return;
     this.time+=dt;this.health=Math.min(1,this.health+.008*dt);this.walker.moving=false;
+    if(this.heli.returning)this.returnHelicopter(dt);
+    else if(this.mode!=='heli'&&this.heli.rotor>0){
+      const h=this.heli;h.rotor=Math.max(0,h.rotor-dt*.23);h.phase=(h.phase+27*h.rotor*dt)%(2*Math.PI);
+    }
+    if(this.descent){this.glide(dt,k);this.followHeading(this.heading,dt);return;}
     if(this.boarding){
       const b=this.boarding;b.elapsed+=dt;
       const t=clamp(b.elapsed/.42,0,1),u=t*t*(3-2*t),v=b.vehicle;
@@ -97,8 +117,11 @@ export class Simulation {
       return;
     }
     if(v.type==='bike')this.ride(v,dt,k);else this.fly(v,dt,k);
+    this.followHeading(v.yaw,dt);
+  }
+  followHeading(yaw,dt){
     this.lookHold=Math.max(0,this.lookHold-dt);
-    if(!this.lookHold)this.cameraYaw+=wrap(v.yaw-this.cameraYaw)*(-Math.expm1(-4*dt));
+    if(!this.lookHold)this.cameraYaw+=wrap(yaw-this.cameraYaw)*(-Math.expm1(-4*dt));
   }
   stepJump(dt,k,run){
     const j=this.jump,w=this.walker;
@@ -164,45 +187,129 @@ export class Simulation {
     v.bank+=(v.steer*clamp(v.speed/13,0,.42)+.035*v.footPush-v.bank)*(-Math.expm1(-5*dt));
   }
   fly(v,dt,k){
-    const w=this.walker;
-    const accel=k.forward>0?8:k.forward<0?-12:v.airborne?-1.4:-2.5;
-    v.speed=clamp(v.speed+accel*dt,0,68);
-    v.bank+=(k.turn*(v.airborne?.62:0)-v.bank)*(-Math.expm1(-2.8*dt));
-    v.yaw+=(v.airborne?v.bank*.81:k.turn*Math.min(v.speed*.08,.8))*dt;
-    const targetPitch=v.airborne?clamp(k.lift*.44-(v.speed<17?.26:0),-.48,.45):k.lift>0&&v.speed>13?.32:0;
-    v.pitch+=(targetPitch-v.pitch)*(-Math.expm1(-3.7*dt));
-    const [fx,fz]=direction(v.yaw),d=v.speed*dt,x=v.x+fx*d,z=v.z+fz*d;
-    const floor=w.surface(x,z),y=Math.min(430,Math.max(floor,v.y+Math.sin(v.pitch)*d));
-    if(this.airspace.hits(x,y,z,v.yaw)||x<this.airspace.bounds[0]+4||x>this.airspace.bounds[2]-4||z<this.airspace.bounds[1]+4||z>this.airspace.bounds[3]-4||
-       (y-floor<.25&&!w.allowed([x,z]))){
-      this.recoverPlane();return;
-    }
-    v.x=x;v.z=z;v.y=y;v.airborne=y-floor>.16;
-    if(!v.airborne&&v.pitch<0)v.pitch=0;
-    v.phase=(v.phase+(5+v.speed)*dt*3)%(2*Math.PI);
+    const powered=k.lift>0||v.airborne;
+    v.rotor+=((powered?1:.62)-v.rotor)*(-Math.expm1(-2.6*dt));
+    const lift=v.rotor>.62?k.lift:0;
+    const flying=v.airborne||lift>0;
+    const speed=flying?k.forward*(k.forward>0?37:10):0;
+    v.speed+=(speed-v.speed)*(-Math.expm1(-(k.forward?.62:1.9)*dt));
+    v.vertical+=((lift>0?12*lift:7*lift)-v.vertical)*(-Math.expm1(-(lift?2.2:4)*dt));
+    if(Math.abs(v.speed)<.025&&!k.forward)v.speed=0;
+    if(Math.abs(v.vertical)<.02&&!lift)v.vertical=0;
+    v.pitch+=((-v.speed*.0065)-v.pitch)*(-Math.expm1(-3*dt));
+    v.bank+=((flying?k.turn*clamp(v.speed/45,-.22,.48):0)-v.bank)*(-Math.expm1(-3*dt));
+    if(flying)v.yaw+=k.turn*(1.10-.38*Math.abs(v.speed)/37)*dt;
+    const [fx,fz]=direction(v.yaw),x=v.x+fx*v.speed*dt,z=v.z+fz*v.speed*dt;
+    const floor=this.walker.surface(x,z),y=clamp(v.y+v.vertical*dt,floor,430);
+    if(!this.insideFlightArea(x,z)||this.airspace.hits(x,y,z,v.yaw)||
+       (y-floor<.06&&!this.walker.allowed([x,z]))){this.resetHelicopter(true);return;}
+    v.x=x;v.z=z;v.y=y;v.airborne=y-floor>.035;
+    if(!v.airborne&&v.vertical<=0){v.vertical=0;v.speed=0;}
+    if(y===430&&v.vertical>0)v.vertical=0;
+    v.phase=(v.phase+v.rotor*27*dt)%(Math.PI*2);
   }
-  recoverPlane(){
-    const p=PLACES.field;
-    this.health=Math.max(.2,this.health-.28);this.recoveries=(this.recoveries||0)+1;
-    Object.assign(this.plane,makeVehicle('plane',p,this.walker.surface(p.x,p.z)));
-    this.cameraYaw=p.yaw;this.cameraPitch=0;this.say('飞机已返回五四起降点',3);
+  insideFlightArea(x,z){
+    const [west,north,east,south]=this.airspace.bounds;
+    return x>=west+5&&x<=east-5&&z>=north+5&&z<=south-5;
+  }
+  resetHelicopter(collision=false){
+    const p=PLACES['east-lawn'];
+    Object.assign(this.heli,makeVehicle('heli',p,this.walker.surface(p.x,p.z)));
+    if(collision&&this.mode==='heli'){
+      this.health=Math.max(.2,this.health-.28);this.recoveries=(this.recoveries||0)+1;
+      this.cameraYaw=p.yaw;this.cameraPitch=0;this.say('直升机已返回东侧门草坪',3);
+    }
+  }
+  returnHelicopter(dt){
+    const v=this.heli,p=PLACES['east-lawn'],gap=Math.hypot(p.x-v.x,p.z-v.z);
+    v.phase=(v.phase+27*dt)%(Math.PI*2);
+    v.speed*=Math.exp(-2*dt);v.bank*=Math.exp(-2*dt);v.pitch*=Math.exp(-2*dt);
+    if(v.climbing){
+      v.y=Math.min(v.returnHeight,v.y+7*dt);
+      if(v.y>=v.returnHeight)v.climbing=false;
+    }else if(gap<.4){
+      v.y=Math.max(this.walker.surface(p.x,p.z),v.y-6*dt);
+      if(v.y<=this.walker.surface(p.x,p.z))this.resetHelicopter();
+    }else{
+      const yaw=Math.atan2(p.x-v.x,v.z-p.z),d=Math.min(gap,24*dt);
+      v.yaw+=wrap(yaw-v.yaw)*(-Math.expm1(-2*dt));
+      v.x+=d*(p.x-v.x)/gap;v.z+=d*(p.z-v.z)/gap;
+      if(this.airspace.hits(v.x,v.y,v.z,v.yaw))this.resetHelicopter();
+    }
+  }
+  deploy(x,z,y,yaw,speed,vertical){
+    this.descent={x,z,y,yaw,speed:Math.max(0,speed),vertical,opening:0,bank:0,elapsed:0};
+    this.jump=null;this.mode='parachute';this.groundSpeed=0;
+    this.cameraYaw=yaw;this.cameraPitch=0;this.say('已离机 · 降落伞展开',1.3);
+  }
+  landable(x,z){
+    const w=this.walker;
+    return this.insideFlightArea(x,z)&&w.allowed([x,z])&&(!w.canStand||w.canStand([x,z]))&&!this.airspace.blocked?.(x,w.surface(x,z)+1,z);
+  }
+  landingPoint(x,z){
+    if(this.landable(x,z))return [x,z];
+    // If over water or a roof, aim for the closest walkable bank or courtyard.
+    for(let radius=3;radius<=180;radius+=5){
+      const samples=Math.min(72,Math.ceil(radius*1.2));
+      for(let i=0;i<samples;i++){
+        const a=i/samples*Math.PI*2,px=x+Math.sin(a)*radius,pz=z+Math.cos(a)*radius;
+        if(this.landable(px,pz))return [px,pz];
+      }
+    }
+    const p=PLACES['east-lawn'];return [p.x,p.z];
+  }
+  glide(dt,k){
+    const j=this.descent,w=this.walker;
+    j.elapsed+=dt;j.opening=clamp((j.elapsed-.13)/.72,0,1);
+    const flare=k.forward<0;
+    j.speed+=((flare?1.15:k.forward?10:5.4)-j.speed)*(-Math.expm1(-1.9*dt));
+    j.vertical+=((-10+ j.opening*(flare?8.05:6.7))-j.vertical)*(-Math.expm1(-3*dt));
+    j.bank+=(k.turn*.25-j.bank)*(-Math.expm1(-4*dt));
+    j.yaw+=k.turn*(flare?.9:1.28)*dt;
+    let [fx,fz]=direction(j.yaw),x=j.x+fx*j.speed*dt,z=j.z+fz*j.speed*dt;
+    if(j.exitDrift){
+      x+=Math.cos(j.yaw)*j.exitDrift*dt;z+=Math.sin(j.yaw)*j.exitDrift*dt;
+      j.exitDrift*=Math.exp(-2.5*dt);
+    }
+    if(!this.insideFlightArea(x,z)||this.airspace.blocked?.(x,j.y+.8,z)){x=j.x;z=j.z;}
+    const floor=Math.max(w.surface(x,z),this.airspace.roof?.(x,z)??-Infinity);
+    if(j.y-floor<6&&!j.approach&&!this.landable(x,z))j.approach=this.landingPoint(x,z);
+    if(j.approach){
+      const dx=j.approach[0]-j.x,dz=j.approach[1]-j.z,dist=Math.hypot(dx,dz),t=Math.min(1,7*dt/Math.max(.01,dist));
+      x=j.x+dx*t;z=j.z+dz*t;j.yaw+=wrap(Math.atan2(dx,-dz)-j.yaw)*(-Math.expm1(-3*dt));
+      if(dist<.2)j.approach=null;
+    }
+    j.x=x;j.z=z;
+    const ground=w.surface(x,z);
+    const clearance=j.approach?Math.max(ground,this.airspace.roof?.(x,z)??-Infinity)+1.6:ground;
+    j.y=Math.max(clearance,j.y+j.vertical*dt);
+    if(j.y<=ground+.025&&this.landable(x,z)){
+      w.position=[x,z];w.yaw=j.yaw;w.pitch=0;w.supportPoint=w.position;w.supportY=ground;w.component=null;w.resetCamera();
+      this.mode='foot';this.descent=null;this.cameraYaw=w.yaw;this.say('已着陆',1.2);
+    }
   }
   camera(){
-    const v=this.vehicle,w=this.walker;
+    const v=this.vehicle||this.descent,w=this.walker;
     if(!v||v.type==='bike'){
       const yaw=w.yaw,pitch=w.pitch;
-      w.yaw=this.cameraYaw;w.pitch=this.cameraPitch;w.thirdDistance=v?5.5:3.9;
+      const distanceToHeli=this.heli.airborne?20:Math.hypot(w.position[0]-this.heli.x,w.position[1]-this.heli.z);
+      w.yaw=this.cameraYaw;w.pitch=this.cameraPitch;w.thirdDistance=v?5.5:3.9+2*clamp((14-distanceToHeli)/8,0,1);
       const c=w.thirdCamera();w.yaw=yaw;w.pitch=pitch;c.target[1]+=.42*this.jumpHeight;return c;
     }
-    const [fx,fz]=direction(this.cameraYaw),range=14+v.speed*.075,angle=.18-this.cameraPitch;
+    const chute=!!this.descent,[fx,fz]=direction(this.cameraYaw+(chute?0:.52)),range=chute?9.8:15.8+Math.abs(v.speed)*.09,angle=(chute?.22:.19)-this.cameraPitch;
     const dx=-fx*range*Math.cos(angle),dy=1.2+range*Math.sin(angle),dz=-fz*range*Math.cos(angle);
     let reach=1;
     for(let d=2;d<range;d+=1.1){
       const t=d/range,x=v.x+dx*t,y=v.y+1.2+dy*t,z=v.z+dz*t;
       if(this.airspace.blocked?.(x,y,z)||y<w.ground(x,z)+.3){reach=Math.max(.09,(d-1.1)/range);break;}
     }
-    return {eye:[v.x+dx*reach,v.y+1.2+dy*reach,v.z+dz*reach],
-      target:[v.x+fx*3,v.y+1.2+v.pitch*1.9,v.z+fz*3],up:[Math.cos(v.yaw)*v.bank*.17,1,Math.sin(v.yaw)*v.bank*.17],
+    const eye=[v.x+dx*reach,v.y+1.2+dy*reach,v.z+dz*reach];
+    // At altitude the ground layers can be centimetres apart, hundreds of metres from the eye.
+    // Reserve near depth precision for them only when the camera boom has clear space.
+    const clearance=Math.min(v.y-w.ground(v.x,v.z),eye[1]-w.ground(eye[0],eye[2]));
+    const depthNear=reach===1?clamp((clearance-12)*.032,.15,2.2):.15;
+    return {eye,depthNear,
+      target:[v.x+fx*3,v.y+(chute?1.9:1.25)+(v.pitch||0)*1.9,v.z+fz*3],up:[Math.cos(v.yaw)*v.bank*.17,1,Math.sin(v.yaw)*v.bank*.17],
       fov:.85+.15*v.speed/68,offsetX:0,offsetY:0};
   }
 }
@@ -218,15 +325,22 @@ export function makeAirspace(Y,w){
         const key=i+','+j;if(!cells.has(key))cells.set(key,[]);cells.get(key).push(item);
       }
   }
-  function blocked(x,y,z){
+  function roof(x,z,above=-Infinity){
+    let top=-Infinity;
     for(const b of cells.get(Math.floor(x/size)+','+Math.floor(z/size))||[]){
-      if(y>b.top+.3||x<b.bounds[0]||x>b.bounds[2]||z<b.bounds[1]||z>b.bounds[3])continue;
-      if(b.polys.some(poly=>Y.Footprints.insideRing([x,z],poly[0])&&!poly.slice(1).some(r=>Y.Footprints.insideRing([x,z],r))))return true;
+      if(above>b.top+.3||x<b.bounds[0]||x>b.bounds[2]||z<b.bounds[1]||z>b.bounds[3])continue;
+      if(b.polys.some(poly=>Y.Footprints.insideRing([x,z],poly[0])&&!poly.slice(1).some(r=>Y.Footprints.insideRing([x,z],r))))top=Math.max(top,b.top);
+    }
+    return top;
+  }
+  const blocked=(x,y,z)=>roof(x,z,y)>-Infinity;
+  return {bounds:Y.CAMPUS.displayScope45.bounds,roof,blocked,hits(x,y,z,yaw){
+    const c=Math.cos(yaw),s=Math.sin(yaw);
+    if(blocked(x,y+1.2,z)||blocked(x-8.4*s,y+2.65,z+8.4*c))return true;
+    for(let i=0;i<8;i++){
+      const a=yaw+i*Math.PI/4;
+      if(blocked(x-1.71*s+5.1*Math.sin(a),y+3.15,z+1.71*c-5.1*Math.cos(a)))return true;
     }
     return false;
-  }
-  return {bounds:Y.CAMPUS.displayScope45.bounds,blocked,hits(x,y,z,yaw){
-    const c=Math.cos(yaw),s=Math.sin(yaw);
-    return blocked(x,y+.7,z)||blocked(x+5.55*c,y+1.25,z+5.55*s)||blocked(x-5.55*c,y+1.25,z-5.55*s)||blocked(x+2.7*s,y+.8,z-2.7*c);
   }};
 }

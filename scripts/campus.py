@@ -26,6 +26,10 @@ def libraries(bundle):
     if source.count(MARKER) != 1 or not source.rstrip().endswith("})(YY);"):
         raise ValueError("Upstream viewer entry changed. Review the game adapter before syncing.")
     runtime = source.partition(MARKER)[0]
+    near = "this.aspect,M.clamp(range*.012,.15,18),"
+    if runtime.count(near) != 1:
+        raise ValueError("Review campus projection before using game flight cameras.")
+    runtime = runtime.replace(near, "this.aspect,Math.max(camera.depthNear||0,M.clamp(range*.012,.15,18)),")
     anchor = "const optical=(b.resource?.opticalCrowns"
     if runtime.count(anchor) == 1:
         runtime = runtime.replace(anchor, "const optical=this.gameScenery?.select(b,context,result.count,stream)||" + anchor.split("=", 1)[1])
