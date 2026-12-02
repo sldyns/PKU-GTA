@@ -5,6 +5,7 @@ import {gunzipSync,gzipSync} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {resolve,sep} from 'node:path';
+import {bakeTerrain} from './terrain-ranges.mjs';
 import {MeshoptSimplifier as simplify} from 'meshoptimizer';
 const localUrl=path=>pathToFileURL(resolve(path)+sep);
 const directory=process.argv[2]?localUrl(process.argv[2]):new URL('../campus/assets/runtime/scene/',import.meta.url);
@@ -61,6 +62,7 @@ for(const [i,count] of [...frequency].sort(([a],[b])=>meshes[a].buffer.chunk-mes
   }
 }
 await mkdir(output,{recursive:true});
+await writeFile(new URL('terrain.json',output),JSON.stringify(await bakeTerrain(manifest,chunk)));
 await writeFile(new URL('indices.bin',output),Buffer.concat(parts));
 await writeFile(new URL('catalog.json',output),JSON.stringify({scene:manifest.sourceHash,bytes,records}));
 console.log(Object.keys(records).length+' simplified meshes, '+(bytes/1048576).toFixed(1)+' MiB');

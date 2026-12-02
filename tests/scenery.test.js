@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {Occlusion} from '../game/occlusion.js';
 import {GameMirror} from '../game/mirror.js';
+import {shoreWindow} from '../game/shore-reflection.js';
+import {TerrainRanges} from '../game/terrain.js';
 import {Scenery} from '../game/scenery.js';
 
 test('a wall hides only a fully covered box behind it',()=>{
@@ -78,4 +80,46 @@ test('the offline distance meshes address valid source indices and district rows
   assert.equal(consumed,districts.indices);
   for(const [group,start,count] of Object.values(districts.members))assert.ok(group<districts.groups.length&&start+count<=districts.instances);
   for(let i=districts.vertices*36;i<data.length;i+=4)assert.ok(data.readUInt32LE(i)<districts.vertices);
+});
+
+
+test('terrain keeps crossing triangles, original index order, and the partial final leaf',()=>{
+  const bucket={resource:{hash:'mesh'},count:1,vertexCount:21,data:new Float32Array(28)};
+  const meshes={land:{hash:'mesh',count:21,boxes:[
+    -8,-8,-8, 8,8,8, -80,-8,-8,-72,8,8, -64,-8,-8,-56,8,8, 0,-8,-8,16,8,8,
+  ]}};
+  const terrain=new TerrainRanges({meshes,span:6},{buckets:new Map([['land',bucket]])});
+  const first=terrain.visible(bucket,[[1,0,0,0]],0,{});
+  assert.deepEqual(first,[[0,6],[18,3]]);
+  assert.equal(terrain.visible(bucket,[[1,0,0,.5]],0,{}),first);
+  assert.deepEqual(terrain.visible(bucket,[[1,0,0,12]],0,{}),[[0,21]]);
+  assert.deepEqual(terrain.visible(bucket,[[-1,0,0,-20]],0,{}),[]);
+  assert.deepEqual(terrain.visible(bucket,[],0,{}),[[0,21]]);
+  assert.equal(terrain.visible(bucket,[],0,{distantDetail:true}),null);
+  assert.equal(terrain.visible(bucket,[],2,{}),null);
+});
+
+test('an occluded shore capture resumes when the query expires, water reappears or the camera cuts',()=>{
+  const m=Object.create(GameMirror.prototype),target={w:800,h:600};
+  m.e={waterLevel:0,aspect:4/3,reflectTarget:target,probeTarget:{w:912,h:684},lastReflection:10};
+  const c={eye:[0,2,0],target:[0,2,-5],fov:.85},s={time:10},live={when:10,key:'view',target};
+  m.refresh(c,s,null,'view',false);m.step=20;
+  m.lastSeen={pose:m.shorePose,index:18,visible:false};
+  s.time=10.6;assert.equal(m.refresh(c,s,live,'view',false),false);
+  m.step=26;assert.equal(m.refresh(c,s,live,'view',false),true);
+  m.lastSeen.index=26;m.lastSeen.visible=true;assert.equal(m.refresh(c,s,live,'view',false),true);
+  m.lastSeen.visible=false;assert.equal(m.refresh({...c,target:[4,2,-5]},s,live,'view',false),true);
+});
+
+
+test('shore warp only clips a proven half-plane and preserves wave sampling at the horizon',()=>{
+  // Camera reflected one metre below the surface, horizontal and looking down -Z.
+  const m=new Float32Array(16);m[0]=1;m[5]=-1;m[11]=-1;m[13]=-1;
+  const projection=new Float32Array(16);projection[10]=-1;projection[14]=-.3;
+  const e={state:{},waterLevel:0,vp:m,projection,reflectionScissor:()=>null};
+  const water={uniformMaterial:4,count:1,waterRanges:[[0,6,0,0,0,5,.05,10]]};
+  const visible={reflectionSources:{drawItems:[{b:water}]}},target={w:600,h:400};
+  assert.deepEqual(shoreWindow(e,visible,m,target),[0,0,600,205]);
+  water.waterRanges[0][6]=2;assert.equal(shoreWindow(e,visible,m,target),null);
+  water.count=2;assert.equal(shoreWindow(e,visible,m,target),null);
 });

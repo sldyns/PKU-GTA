@@ -123,7 +123,13 @@ class SportsRig{
         const link={i,a,b,start,axis:axis.divideScalar(len),len,mat:new Matrix4()};this.links.push(link);owner.set(sk.bones[joint],link.mat);
       }
     }
-    this.boneMatrices=sk.bones.map(b=>{for(let p=b;p;p=p.parent)if(owner.has(p))return owner.get(p);return this.body;});
+    // The sports pose gives all descendants of a joint the same transform.
+    // Share that matrix across toes, fingers, head and clothing vertices.
+    this.palette=[this.body,...this.links.map(link=>link.mat)];
+    this.jointSlots=sk.bones.map(b=>{
+      for(let p=b;p;p=p.parent)if(owner.has(p))return this.palette.indexOf(owner.get(p));
+      return 0;
+    });
     this.start=new Vector3();this.end=new Vector3();this.q=new Quaternion();
   }
   write(p,data,offset){
@@ -141,8 +147,26 @@ class SportsRig{
       }else m.identity();
       this.end.copy(link.start).applyMatrix4(m);m.setPosition(a.x-this.end.x,a.y-this.end.y,a.z-this.end.z);
     }
-    for(const m of this.boneMatrices){m.toArray(data,offset);offset+=16;}
+    for(const m of this.palette){m.toArray(data,offset);offset+=16;}
   }
+}
+function sportsAttributes(g,part,jointSlots,ownedBuffers){
+  const {skinIndex,skinWeight}=part.o.geometry.attributes,count=skinIndex.count;
+  const slots=new Float32Array(count*4),weights=new Float32Array(count*4);
+  for(let v=0;v<count;v++){
+    const base=v*4;let used=0;
+    for(let j=0;j<4;j++){
+      const weight=skinWeight.getComponent(v,j);if(!weight)continue;
+      const slot=jointSlots[skinIndex.getComponent(v,j)];
+      let k=0;while(k<used&&slots[base+k]!==slot)k++;
+      if(k===used){slots[base+k]=slot;used++;}
+      weights[base+k]+=weight;
+    }
+  }
+  return [...part.attributes.slice(0,3),...[slots,weights].map(data=>{
+    const buffer=g.createBuffer();ownedBuffers.push(buffer);
+    g.bindBuffer(g.ARRAY_BUFFER,buffer);g.bufferData(g.ARRAY_BUFFER,data,g.STATIC_DRAW);return buffer;
+  })];
 }
 function texture(g,width,height,data){
   const t=g.createTexture();g.bindTexture(g.TEXTURE_2D,t);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
@@ -152,18 +176,21 @@ export class Crowd{
   constructor(actors,assets,lod){
     this.e=actors.engine;this.g=actors.gl;const g=this.g;
     this.program=makeProgram(g);this.u=Object.fromEntries('vp lightVP poses shadow sun diffuse detail shade tint hdr hair nearDetail fabric sports'.split(' ').map(k=>[k,g.getUniformLocation(this.program,k)]));
-    this.rigs={};this.groups=[];this.vaos=[];
+    this.rigs={};this.groups=[];this.vaos=[];this.skinBuffers=[];
     const header=new DataView(lod).getUint32(0,true),indices=JSON.parse(new TextDecoder().decode(new Uint8Array(lod,4,header)));
     this.index=g.createBuffer();g.bindVertexArray(null);g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,this.index);g.bufferData(g.ELEMENT_ARRAY_BUFFER,new Uint8Array(lod,4+header),g.STATIC_DRAW);
     for(const [name,asset] of Object.entries({...assets,teammate:assets.classmate})){
       const modelName=name==='teammate'?'classmate':name;
       const sport=name==='athlete'||name==='teammate',walk=sport?null:walkCycle(asset),rig={name,walk,sport,tiers:[],parts:actors.models[modelName].list};
       if(sport)rig.skeleton=new SportsRig(asset);else rig.texture=texture(g,bones*4,frames+1,walk.data);
+      const skinAttributes=new Map();
+      if(sport)for(const part of rig.parts)skinAttributes.set(part,sportsAttributes(g,part,rig.skeleton.jointSlots,this.skinBuffers));
       for(let level=0;level<3;level++){
         const group={rig,level,count:0,buffer:g.createBuffer(),parts:[]};this.groups.push(group);rig.tiers.push(group);
         for(const part of rig.parts){
           const vao=g.createVertexArray();this.vaos.push(vao);g.bindVertexArray(vao);
-          for(let i=0;i<5;i++){g.bindBuffer(g.ARRAY_BUFFER,part.attributes[i]);g.enableVertexAttribArray(i);g.vertexAttribPointer(i,[3,3,2,4,4][i],g.FLOAT,false,0,0);}
+          const attrs=skinAttributes.get(part)||part.attributes;
+          for(let i=0;i<5;i++){g.bindBuffer(g.ARRAY_BUFFER,attrs[i]);g.enableVertexAttribArray(i);g.vertexAttribPointer(i,[3,3,2,4,4][i],g.FLOAT,false,0,0);}
           g.bindBuffer(g.ARRAY_BUFFER,group.buffer);
           for(let i=0;i<4;i++){g.enableVertexAttribArray(i+5);g.vertexAttribPointer(i+5,4,g.FLOAT,false,stride*4,i*16);g.vertexAttribDivisor(i+5,1);}
           const [offset,n]=level?indices[modelName][part.o.name][level-1]:[0,part.n];
@@ -193,14 +220,16 @@ export class Crowd{
     }
     this.capacity=layer.people.length+(layer.matches?.games.reduce((n,g)=>n+g.people.length,0)||0)+8;
     for(const group of this.groups){group.data=new Float32Array(this.capacity*stride);this.g.bindBuffer(this.g.ARRAY_BUFFER,group.buffer);this.g.bufferData(this.g.ARRAY_BUFFER,group.data.byteLength,this.g.DYNAMIC_DRAW);}
-    this.sports=new Float32Array(this.capacity*bones*16);this.rigs.teammate.texture=this.rigs.athlete.texture=texture(this.g,bones*4,this.capacity,null);
+    this.sportSlots=this.rigs.athlete.skeleton.palette.length;this.nextRow=0;
+    this.sports=new Float32Array(this.capacity*this.sportSlots*16);
+    this.rigs.teammate.texture=this.rigs.athlete.texture=texture(this.g,this.sportSlots*4,this.capacity,null);
   }
   draw(vp,eye,sim,pass){
     const layer=this.layer;if(!layer?.active)return;
     const e=this.e,g=this.g,u=this.u,frustum=window.YY.M.frustum(vp);for(const group of this.groups)group.count=0;
     const depth=e.gameScenery?.walls?.forView({slot:pass,vp,lodEye:eye,state:e.state,waterLevel:e.waterLevel});
-    let sportCount=0;
-    const add=(rig,x,y,z,fx,fz,scale,travel,shirt,lower,num,floor,player)=>{
+    let firstDirty=this.capacity,lastDirty=-1;
+    const add=(rig,x,y,z,fx,fz,scale,travel,shirt,lower,num,floor,player,game)=>{
       const shadowReach=pass===0&&e.day>.01?2/Math.max(.25,e.sun[1]):0;
       if(!frustum.every(p=>p[0]*x+p[1]*(y+.95)+p[2]*z+p[3]>-2.25-shadowReach))return;
       if(pass===3&&e.reflectedActorVisible&&!e.reflectedActorVisible(vp,[x,y+.95,z,.8,1.2,.8]))return;
@@ -212,13 +241,15 @@ export class Crowd{
       let pose;
       if(player){
         let cache=this.sportCache.get(player);
-        if(!cache){cache={data:new Float32Array(bones*16),time:-Infinity};this.sportCache.set(player,cache);}
+        if(!cache){cache={row:this.nextRow++,time:-Infinity};this.sportCache.set(player,cache);}
         // Sub-pixel joint changes at a distance can reuse the pose. Root motion stays continuous.
         const interval=px>60?0:px>22?.05:.12;
         if(cache.time!==sim.time&&sim.time-cache.time>=interval){
-          rig.skeleton.write(player,cache.data,0);cache.time=sim.time;
+          if(layer.matches.deferredGamePose)layer.matches.pose(player,game);
+          rig.skeleton.write(player,this.sports,cache.row*this.sportSlots*16);cache.time=sim.time;
+          firstDirty=Math.min(firstDirty,cache.row);lastDirty=Math.max(lastDirty,cache.row);
         }
-        pose=sportCount++;this.sports.set(cache.data,pose*bones*16);
+        pose=cache.row;
       }
       else pose=((travel/rig.walk.stride)%1+1)%1*frames;
       d.set([x,y,z,scale,fx,fz,pose,floor,shirt[0],shirt[1],shirt[2],num,lower[0],lower[1],lower[2],player?.skin[0]||1],i);
@@ -234,10 +265,13 @@ export class Crowd{
       if(!(games.mask&(1<<i)))continue;
       for(const [slot,p] of game.people.entries()){
         const rig=(slot+3*i)%4===1?this.rigs.teammate:this.rigs.athlete,q=p.root;
-        add(rig,q.x,q.y,q.z,q.fx,q.fz,p.scale,0,(p.gameShirt??=p.kit.shirt.map(c=>c**2.2)),(p.gameShorts??=p.kit.shorts.map(c=>c**2.2)),p.number||0,game.F.y,p);}
+        add(rig,q.x,q.y,q.z,q.fx,q.fz,p.scale,0,(p.gameShirt??=p.kit.shirt.map(c=>c**2.2)),(p.gameShorts??=p.kit.shorts.map(c=>c**2.2)),p.number||0,game.F.y,p,game);}
     }
     if(!this.groups.some(t=>t.count))return;
-    g.activeTexture(g.TEXTURE4);if(sportCount){g.bindTexture(g.TEXTURE_2D,this.rigs.athlete.texture);g.texSubImage2D(g.TEXTURE_2D,0,0,0,bones*4,sportCount,g.RGBA,g.FLOAT,this.sports,0);}
+    if(lastDirty>=firstDirty){
+      g.activeTexture(g.TEXTURE4);g.bindTexture(g.TEXTURE_2D,this.rigs.athlete.texture);
+      g.texSubImage2D(g.TEXTURE_2D,0,0,firstDirty,this.sportSlots*4,lastDirty-firstDirty+1,g.RGBA,g.FLOAT,this.sports,firstDirty*this.sportSlots*16);
+    }
     const cull=g.isEnabled(g.CULL_FACE);g.disable(g.CULL_FACE);g.useProgram(this.program);
     g.uniformMatrix4fv(u.vp,false,vp);g.uniformMatrix4fv(u.lightVP,false,e.lightVP);g.uniform3fv(u.sun,e.sun);g.uniform1i(u.hdr,e.hdr);
     g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,e.shadowTarget.tex);
@@ -262,7 +296,7 @@ export class Crowd{
     g.bindVertexArray(null);g.activeTexture(g.TEXTURE0);if(cull)g.enable(g.CULL_FACE);
   }
   dispose(){
-    const g=this.g;g.deleteProgram(this.program);for(const vao of this.vaos)g.deleteVertexArray(vao);for(const group of this.groups)g.deleteBuffer(group.buffer);
+    const g=this.g;g.deleteProgram(this.program);for(const vao of this.vaos)g.deleteVertexArray(vao);for(const group of this.groups)g.deleteBuffer(group.buffer);for(const buffer of this.skinBuffers)g.deleteBuffer(buffer);
     for(const t of new Set(Object.values(this.rigs).map(r=>r.texture)))g.deleteTexture(t);g.deleteBuffer(this.index);
   }
 }

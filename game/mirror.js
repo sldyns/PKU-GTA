@@ -20,6 +20,7 @@ export class GameMirror{
       const ready=this.pending.shift();this.lastSeen={pose:ready.pose,index:ready.index,visible:!!g.getQueryParameter(ready.q,g.QUERY_RESULT)};this.pool.push(ready.q);
     }
   }
+  beginFrame(){this.poll();this.step++;}
   atShore(camera,s,visible){
     const height=camera.eye[1]-this.e.waterLevel;
     return visible.hasWater&&!s.distantDetail&&!s.isolate&&!s.explode&&!s.selected&&
@@ -38,7 +39,10 @@ export class GameMirror{
     const turn=Math.atan(.82*guard*Math.tan((camera.fov||.8)/2));
     const reusable=live&&live.key===key&&live.target===target&&e.lastReflection>=0&&s.time>=live.when;
     if(reusable&&close(this.shorePose,current,1.4,Math.cos(turn))){
-      const age=s.time-live.when;
+      const age=s.time-live.when,seen=this.lastSeen;
+      // Frustum water may be entirely behind a building. Only extend a valid
+      // capture inside its existing reprojection guard and on a fresh GPU result.
+      if(age<.85&&seen&&!seen.visible&&this.step-seen.index<=6&&close(seen.pose,current,.6,.99985))return false;
       // A still camera needs only animated scenery updates. Water ripples keep
       // running in the normal water pass. Avoid two heavy passes on the same frame.
       const still=close(this.shorePose,current,.001,.99999999);
@@ -47,7 +51,7 @@ export class GameMirror{
     this.shorePose=current;return true;
   }
   needs(camera,s){
-    this.poll();this.step++;if(s.distantDetail){this.capture=null;return true;}
+    if(s.distantDetail){this.capture=null;return true;}
     const e=this.e,current=pose(camera),stamp=[s.hour,s.season,s.weather,s.distantDetail,e.waterLevel,e.canvas.width,e.canvas.height].join('/');
     const seen=this.lastSeen,hidden=seen&&!seen.visible&&this.step-seen.index<=8&&close(seen.pose,current,5,.996);
     // Without sampled depth, visible moving shore views need a fresh planar draw.
@@ -84,7 +88,11 @@ export class GameMirror{
     else g.drawArraysInstanced(g.TRIANGLES,0,b.vertexCount,record.count);
   }
   observe(camera,visible){
-    if(this.e.state.distantDetail||!visible.hasWater||this.step%2||this.pending.length>=3)return;
+    if(this.e.state.distantDetail||!visible.hasWater||this.step%4||this.pending.length>=3)return;
+    const current=pose(camera),seen=this.lastSeen;
+    // A positive result already selects the full mirror. Recheck it less
+    // often while walking the same bank; a significant turn probes immediately.
+    if(seen?.visible&&this.step-seen.index<24&&close(seen.pose,current,4,.995))return;
     const water=visible.reflectionSources?.drawItems;if(!water?.length||water.some(i=>!i.b.waterMaterial||i.combinedBuckets||i.pageRange208))return;
     const g=this.gl,e=this.e,q=this.pool.pop()||g.createQuery();if(!q)return;
     g.useProgram(this.program.p);e.uniform(this.program,'vp',e.vp);e.uniform(this.program,'depthBias',-.000008);g.colorMask(false,false,false,false);g.depthMask(false);
@@ -92,7 +100,7 @@ export class GameMirror{
     try{
       for(const item of water)this.drawWater(item);
     }finally{g.endQuery(g.ANY_SAMPLES_PASSED_CONSERVATIVE);g.colorMask(true,true,true,true);g.depthMask(true);g.bindVertexArray(null);}
-    this.pending.push({q,pose:pose(camera),index:this.step});
+    this.pending.push({q,pose:current,index:this.step});
   }
   dispose(){this.projection.dispose();const g=this.gl;for(const q of [...this.pool,...this.pending.map(p=>p.q)])g.deleteQuery(q);g.deleteProgram(this.program.p);}
 }

@@ -47,15 +47,18 @@ export class ShoreReflection{
     const e=this.e,g=e.gl,source=e.probeTarget,target=e.reflectTarget;
     if(!refresh&&this.valid&&liveVP.every((n,i)=>n===this.lastMatrix[i]))return;
     this.lastMatrix.set(liveVP);this.valid=true;
+    const rect=shoreWindow(e,visible,liveVP,target);
     if(refresh){
       // The native probe adds the same number of guard pixels to either side.
       const x=(source.w-target.w)/2,y=(source.h-target.h)/2;
       g.bindFramebuffer(g.READ_FRAMEBUFFER,source.f);g.bindFramebuffer(g.DRAW_FRAMEBUFFER,target.f);
-      g.blitFramebuffer(x,y,x+target.w,y+target.h,0,0,target.w,target.h,g.COLOR_BUFFER_BIT,g.NEAREST);
+      // Subsequent moving frames sample the guarded probe directly. Only copy
+      // pixels that the water can sample in this frame, including ripple padding.
+      const [left,bottom,width,height]=rect||[0,0,target.w,target.h];
+      g.blitFramebuffer(x+left,y+bottom,x+left+width,y+bottom+height,left,bottom,left+width,bottom+height,g.COLOR_BUFFER_BIT,g.NEAREST);
       return;
     }
     const M=window.YY.M,p=this.program;
-    const rect=e.reflectionScissor(visible,liveVP,e.state,target);
     g.bindFramebuffer(g.FRAMEBUFFER,target.f);g.viewport(0,0,target.w,target.h);
     g.disable(g.DEPTH_TEST);g.depthMask(false);g.useProgram(p.p);
     e.uniform(p,'fromLive',M.multiply(capture.vp,M.inverse(liveVP)));
@@ -66,4 +69,37 @@ export class ShoreReflection{
     g.depthMask(true);g.enable(g.DEPTH_TEST);g.activeTexture(g.TEXTURE0);
   }
   dispose(){this.e.gl.deleteProgram(this.program.p);}
+}
+
+// A horizontal line in the reflected image separates rays above and below the
+// horizon. Test the actual padded water bounds against that line in clip space.
+// This still works when the large lake box crosses the eye, where projecting
+// eight corners would otherwise require the entire render target.
+export function shoreWindow(e,visible,m,target){
+  if(e.state.reflectionScissor===false)return null;
+  const native=e.reflectionScissor(visible,m,e.state,target);
+  const waterItems=visible.reflectionSources?.drawItems;
+  if(native||!waterItems?.length||e.state.explode)return native;
+  const horizontal=m[3]*m[3]+m[11]*m[11];
+  if(horizontal<.00001)return null;
+  const horizon=(m[1]*m[3]+m[9]*m[11])/horizontal;
+  if(!Number.isFinite(horizon)||Math.abs(horizon)>=1)return null;
+  const a=m[1]-horizon*m[3],b=m[5]-horizon*m[7],c=m[9]-horizon*m[11],d=m[13]-horizon*m[15];
+  const near=e.projection[14]/(e.projection[10]-1);
+  let below=true,above=true;
+  for(const {b:water} of waterItems){
+    if(water.uniformMaterial!==4||water.count!==1||!water.waterRanges?.length)return null;
+    for(const [, ,x,y,z,rx,ry,rz] of water.waterRanges){
+      const minW=m[3]*x+m[7]*y+m[11]*z+m[15]-(Math.abs(m[3])*rx+Math.abs(m[7])*ry+Math.abs(m[11])*rz);
+      // For water that crosses the mirror eye, the main camera's near plane
+      // still certifies positive W if the slab lies close to the mirror plane.
+      if(minW<=.001&&near-2*Math.abs(e.vp[7])*(Math.abs(y-e.waterLevel)+ry)<=.01)return null;
+      const centre=a*x+b*y+c*z+d,r=Math.abs(a)*rx+Math.abs(b)*ry+Math.abs(c)*rz+.004;
+      below&&=centre+r<0;above&&=centre-r>0;
+      if(!below&&!above)return null;
+    }
+  }
+  const h=target.h,y=(horizon*.5+.5)*h,pad=.003*h+3;
+  if(below)return [0,0,target.w,Math.min(h,Math.ceil(y+pad))];
+  const bottom=Math.max(0,Math.floor(y-pad));return [0,bottom,target.w,h-bottom];
 }

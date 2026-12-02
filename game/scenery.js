@@ -2,6 +2,7 @@
 // Only its triangle index list changes; approaching the surface restores the original.
 import {GameMirror} from './mirror.js';
 import {Occlusion} from './occlusion.js';
+import {TerrainRanges} from './terrain.js';
 import {Districts} from './districts.js';
 const root=new URL('../art/scenery/',import.meta.url);
 export class Scenery{
@@ -22,6 +23,11 @@ export class Scenery{
       g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,null);s.records=catalog.records;
       s.batches=await Districts.load(engine,root);
       const wr=await fetch(new URL('walls.bin',root));if(wr.ok){const raw=await wr.arrayBuffer();if(raw.byteLength%48===0)s.walls=new Occlusion(new Float32Array(raw));}
+      const terrain=await fetch(new URL('terrain.json',root));
+      if(terrain.ok){
+        const pack=await terrain.json();
+        if(pack.scene===catalog.scene)s.terrain=new TerrainRanges(pack,engine);
+      }
       return s;
     }catch{return s;}
   }

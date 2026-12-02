@@ -27,6 +27,9 @@ export class Districts{
         table.set(b.data,start*28);result.owners.set(b,group);
       }
       result.groups=meta.groups;
+      if(result.multi){
+        result.counts=new Int32Array(meta.groups.length);result.offsets=new Int32Array(meta.groups.length);
+      }
       for(const group of result.groups){
         const a=group.box,c=[0,1,2].map(i=>(a[i]+a[i+3])*.5);
         group.reflectionBox=c.concat(c.map((v,i)=>v-a[i]+.05));
@@ -37,7 +40,7 @@ export class Districts{
       return result;
     }catch{result.dispose();return null;}
   }
-  constructor(e){this.e=e;this.g=e.gl;this.owners=new WeakMap();this.passes=new Map();this.buffers=[];}
+  constructor(e){this.e=e;this.g=e.gl;this.owners=new WeakMap();this.passes=new Map();this.buffers=[];this.multi=e.gl.getExtension('WEBGL_multi_draw');}
   async upload(bytes,split,table){
     const g=this.g,vao=this.vao=g.createVertexArray();g.bindVertexArray(vao);
     for(const [target,data] of [[g.ARRAY_BUFFER,bytes.subarray(0,split)],[g.ELEMENT_ARRAY_BUFFER,bytes.subarray(split)]]){
@@ -77,7 +80,7 @@ export class Districts{
     if(pass===0){this.mainTriangles=0;this.mainCalls=0;}
     const depth=this.e.gameScenery?.walls?.passes.get(pass);
     const flags=this.active({slot:pass,lodEye:e.camera.eye,focal:e.canvas.clientHeight/(2*Math.tan((e.camera.fov||.8)/2)),state:e.state});if(!flags)return;
-    const planes=window.YY.M.frustum(vp);let bound=false;
+    const planes=window.YY.M.frustum(vp);let bound=false,draws=0;
     for(let i=0;i<this.groups.length;i++){
       if(!flags[i])continue;
       const {box:b,start,count}=this.groups[i];
@@ -89,9 +92,15 @@ export class Districts{
         for(const [unit,name,tex] of [[0,'uShadowMap',e.shadowTarget.tex],[1,'uReflectionMap',pass===3?e.dummy:e.reflectTarget.tex],[2,'uAtlas',e.atlas],[3,'uMaterials',e.materials],[4,'uShoreDistance',e.shoreTexture],[5,'uScan1119',e.scan1119],[16,'instanceTable',this.table]])e.sampler(p,name,unit,tex||e.dummy,units);
         g.bindVertexArray(this.vao);bound=true;
       }
-      g.drawElements(g.TRIANGLES,count,g.UNSIGNED_INT,start*4);if(pass===0){this.mainTriangles+=count/3;this.mainCalls++;}
+      if(this.multi){this.counts[draws]=count;this.offsets[draws]=start*4;}
+      else g.drawElements(g.TRIANGLES,count,g.UNSIGNED_INT,start*4);
+      draws++;if(pass===0)this.mainTriangles+=count/3;
     }
-    if(bound){g.bindVertexArray(null);g.activeTexture(g.TEXTURE0);}
+    if(bound){
+      if(this.multi)this.multi.multiDrawElementsWEBGL(g.TRIANGLES,this.counts,0,g.UNSIGNED_INT,this.offsets,0,draws);
+      if(pass===0)this.mainCalls=this.multi?1:draws;
+      g.bindVertexArray(null);g.activeTexture(g.TEXTURE0);
+    }
   }
   dispose(){const g=this.g;for(const b of this.buffers)g.deleteBuffer(b);if(this.vao)g.deleteVertexArray(this.vao);if(this.table)g.deleteTexture(this.table);if(this.opaque)g.deleteProgram(this.opaque.p);if(this.program)g.deleteProgram(this.program.p);}
 }

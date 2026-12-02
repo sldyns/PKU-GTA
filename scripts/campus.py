@@ -21,6 +21,29 @@ def digest(path):
             h.update(block)
     return h.hexdigest()
 
+def specialize_post(runtime):
+    # Schedule independent depth fetches together. Keep the same twelve sample
+    # locations, reconstruction, accumulation order and full-resolution resolve.
+    start = " for(int i=0;i<12;i++){"
+    end = " }}\n return clamp(1.-occ/max(weight,1.)"
+    if runtime.count(start) != 1 or runtime.count(end) != 1:
+        return runtime
+    begin = runtime.index(start)
+    finish = runtime.index(end, begin)
+    sample, marker, contribution = runtime[begin + len(start):finish].partition(" if(d<.999995){")
+    if (not marker or "vec2 uv2=" not in sample or "float d=texture(uSceneDepth,uv2).r;" not in sample
+            or re.search(r"\b(?:break|continue)\b", sample + contribution)):
+        return runtime
+    # Keep the upstream sampling and shading expressions so a campus update can
+    # change the kernel. Only reorder independent reads ahead of accumulation.
+    reads, sums = [], []
+    for i in range(12):
+        reads.append(f"vec2 tapUV{i};float depth{i};{{const int i={i};" +
+                     sample + f"tapUV{i}=uv2;depth{i}=d;}}")
+        sums.append(f"{{vec2 uv2=tapUV{i};float d=depth{i};" + marker + contribution + "}}")
+    return runtime[:begin] + "\n".join(reads+sums) + runtime[finish+3:]
+
+
 def libraries(bundle):
     source = bundle.read_text()
     if source.count(MARKER) != 1 or not source.rstrip().endswith("})(YY);"):
@@ -45,6 +68,17 @@ def libraries(bundle):
             runtime = runtime.replace(key, replacement)
         runtime = runtime.replace("const m=new Matches(e,c,s);attach(w,m);",
                                   "const m=new Matches(e,c,s);m.supportsGameCrowd=true;attach(w,m);")
+        # The ball and match logic use field coordinates. Build the root for
+        # culling, then solve limbs once the camera or mirror sees them.
+        pose_hooks = {
+            "pose(p,g){const F=g.F;p._F=F;": "pose(p,g,rootOnly=false){const F=g.F;p._F=F;",
+            "const rx=f[1],rz=-f[0];": "if(rootOnly)return;const rx=f[1],rz=-f[0];",
+            "for(const p of g.people)this.pose(p,g);": "for(const p of g.people)this.pose(p,g,this.gameCrowd);",
+            "m.supportsGameCrowd=true;": "m.supportsGameCrowd=true;m.deferredGamePose=true;",
+        }
+        if all(runtime.count(key) == 1 for key in pose_hooks):
+            for key, replacement in pose_hooks.items():
+                runtime = runtime.replace(key, replacement)
     anchor = "const optical=(b.resource?.opticalCrowns"
     if runtime.count(anchor) == 1:
         runtime = runtime.replace(anchor, "const optical=this.gameScenery?.select(b,context,result.count,stream)||" + anchor.split("=", 1)[1])
@@ -57,6 +91,9 @@ def libraries(bundle):
         "if(cooperative&&++batch%16===0)yield;": "if(cooperative&&++batch%16===0)yield; if(this.gameScenery?.batches?.replaces(b,context)||this.gameScenery?.walls?.hidden(b,gameDepth))continue;",
         "const crossingPlanes=[];": "const crossingPlanes=[];const gameDepth=this.gameScenery?.walls?.forView(context);",
     }
+    terrain = "const ranges=this.visibleRanges(b,planes,slot,state,waterLevel);"
+    if runtime.count(terrain) == 1:
+        runtime = runtime.replace(terrain, "const ranges=this.gameScenery?.terrain?.visible(b,planes,slot,state)??this.visibleRanges(b,planes,slot,state,waterLevel);")
     mirror = {
         # Include a guard around the visible water when filling a shore capture.
         # It is safe to cull draws outside this expanded union during capture.
@@ -71,7 +108,8 @@ def libraries(bundle):
         # The upstream depth reprojection is designed for high-altitude orbits.
         # Walking changes the target every frame, so the game keys a capture on
         # scene state and checks actual displacement and rotation separately.
-        "const supported=probe&&probe.eligible(this,camera,state,mainVisible)": """const shore=this.gameScenery?.mirror?.atShore(camera,state,mainVisible)?this.gameScenery.mirror:null;
+        "const supported=probe&&probe.eligible(this,camera,state,mainVisible)": """this.gameScenery?.mirror?.beginFrame();
+ const shore=this.gameScenery?.mirror?.atShore(camera,state,mainVisible)?this.gameScenery.mirror:null;
  const supported=probe&&(shore||(!this.gameScenery?.mirror||state.distantDetail)&&probe.eligible(this,camera,state,mainVisible))""",
         "const key=supported?probe.sceneKey(this,camera,state):null;": "const key=supported?(shore?shore.sceneKey(camera,state):probe.sceneKey(this,camera,state)):null;",
         "let use=!!(supported&&moving&&!jump&&(!tracker.live||tracker.live.key===key));": "let use=!!(supported&&(shore||(moving&&!jump&&(!tracker.live||tracker.live.key===key))));",
@@ -85,7 +123,7 @@ def libraries(bundle):
  }else if(use){
   this.refVP=nextRefVP;this.probeMode=""",
         "if(mainVisible.hasWater&&(use?refresh:": "if(mainVisible.hasWater&&(use||this.gameScenery?.mirror?.needs(camera,state)!==false)&&(use?refresh:",
-        "this.draw(this.main,this.vp,camera.eye,0);": "if(shore)shore.primeLake(mainVisible); this.draw(this.main,this.vp,camera.eye,0); if(!use)this.gameScenery?.mirror?.observe(camera,mainVisible);",
+        "this.draw(this.main,this.vp,camera.eye,0);": "if(shore)shore.primeLake(mainVisible); this.draw(this.main,this.vp,camera.eye,0); if(shore||!use)this.gameScenery?.mirror?.observe(camera,mainVisible);",
     }
     if all(runtime.count(key) == 1 for key in mirror):
         for key, replacement in mirror.items():
@@ -93,7 +131,27 @@ def libraries(bundle):
     if all(runtime.count(key) == 1 for key in hooks):
         for key, replacement in hooks.items():
             runtime = runtime.replace(key, replacement)
-    return runtime
+    # The default framebuffer receives only the final full-screen colour pass.
+    # The high-quality scene, mirror and shadow framebuffers own their own depth.
+    runtime = runtime.replace("antialias:false,alpha:false,preserveDrawingBuffer:false,",
+                              "antialias:false,alpha:false,depth:false,preserveDrawingBuffer:false,")
+    # Primary opaque draws have already been certified by the renderer as
+    # pass zero outside isolation. Keep the identical campus vertex shader.
+    primary = "function primaryOpaque(fragment){"
+    if runtime.count(primary) == 1:
+        runtime = runtime.replace(primary, primary + """
+ fragment=fragment.replace('uniform int uPass;', 'const int uPass=0;')
+                  .replace('uniform float uIsolate;', 'const float uIsolate=0.;');""")
+    leaves = {
+        "this.foliage=this.program(FOLIAGEVERT,FOLIAGEFRAG);":
+            "this.foliage=this.program(FOLIAGEVERT,FOLIAGEFRAG);this.summerFoliage=this.program(FOLIAGEVERT,SUMMER_FOLIAGE_FRAG);",
+        "s.specializedFoliage!==false&&this.overviewMaterialView(eye)":
+            "s.specializedFoliage!==false&&!s.selected&&!s.isolate&&!s.explode&&(this.gameScenery||this.overviewMaterialView(eye))",
+    }
+    if all(runtime.count(key) == 1 for key in leaves):
+        for key, replacement in leaves.items():
+            runtime = runtime.replace(key, replacement)
+    return specialize_post(runtime)
 
 def inventory(root):
     return {p.relative_to(root).as_posix(): digest(p) for p in sorted(root.rglob("*"))

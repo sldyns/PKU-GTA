@@ -7,8 +7,8 @@ import {CampusMap} from './map.js';
 const $=id=>document.getElementById(id),scene=$('scene'),dialog=$('pause'),keys=new Set();
 const state={labels:false,time:0,escalatorTime:0,hour:10.5,season:1,weather:0,selected:0,isolate:0,explode:0,selection:[0,0,0,0],contact:true,detailLOD:true,mapClarity:true,distantDetail:false,vegetation:true,people:true,routeEdges:new Set(),highVisibilityBatch:true,walkView:'third',firstPerson:true};
 let engine,sim,map,vehicles,city,frame=0,generation=0,last=null,lastHud=-Infinity,lastDistrict='',districtUntil=0,ready=false,drag=null;
-let nextGreeting=0,readyTime=0;
-function wake(){if(ready&&!frame&&!document.hidden&&!dialog.open){last=null;frame=requestAnimationFrame(tick);}}
+let nextGreeting=0,readyTime=0,pendingMotion=0,nextFrameAt=0,paceFrames=false;
+function wake(){if(ready&&!frame&&!document.hidden&&!dialog.open){last=null;nextFrameAt=0;frame=requestAnimationFrame(tick);}}
 const tower={x:152.4245,z:-71.395,label:'博雅塔'};
 const marks={...PLACES,tower};
 const sound=new GameSound();
@@ -26,11 +26,23 @@ distantSetting.onclick=()=>{
   displayDistantSetting();
 };
 displayDistantSetting();
+const pacingSetting=$('frame-pacing');
+try{paceFrames=localStorage.getItem('pku-gta.pace-frames')==='on';}catch{}
+function displayPacing(){
+  pacingSetting.setAttribute('aria-pressed',String(paceFrames));
+  pacingSetting.textContent='帧率 · '+(paceFrames?'30 FPS 上限':'全速');
+}
+pacingSetting.onclick=()=>{
+  paceFrames=!paceFrames;nextFrameAt=0;
+  try{localStorage.setItem('pku-gta.pace-frames',paceFrames?'on':'off');}catch{}
+  displayPacing();
+};
+displayPacing();
 let lastCameraMode='',lastCamera=null,cameraBlend=null;
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 const report=(s)=>{$('load-status').textContent=s;};
 function resize(){engine?.resize(innerWidth,innerHeight);if(sim&&dialog.open)map.draw($('map'),sim,true);}
-function resetInput(){sound.silence();keys.clear();drag=null;last=null;}
+function resetInput(){sound.silence();keys.clear();drag=null;last=null;pendingMotion=0;}
 function menu(){
   if(!ready)return;
   if(dialog.open){dialog.close();wake();scene.focus({preventScroll:true});}else{resetInput();cancelAnimationFrame(frame);frame=0;dialog.showModal();showMap(true);$('pause-district').textContent=lastDistrict;$('pause-time').textContent=$('status').querySelector('time').textContent+'　/　彭于晏';$('resume').focus();}
@@ -81,10 +93,17 @@ function tick(now){
     if(!motion.matches){state.time+=dt;state.escalatorTime+=dt;}
     state.hour=10.5+Math.floor(Math.min(570,sim.time/5))/60;
     sound.update(sim);syncHud();
+    pendingMotion=motion.matches?0:Math.min(.16,pendingMotion+dt);
+    if(paceFrames&&now+.8<nextFrameAt)return;
     if(!engine.frameAvailable())return;
+    if(paceFrames){
+      const interval=1000/30;
+      nextFrameAt=nextFrameAt&&now-nextFrameAt<interval/2?nextFrameAt+interval:now+interval;
+    }
     state.firstPerson=sim.mode!=='heli'&&!sim.descent;state.walkView=sim.mode==='foot'?'third':'first';
     engine.people.setPlayer(null);
-    engine.people.setMotion(dt,!motion.matches);
+    engine.people.setMotion(pendingMotion,!motion.matches);
+    pendingMotion=0;
     const camera=sim.camera();
     if(lastCamera&&lastCameraMode!==sim.mode&&!motion.matches)cameraBlend={from:lastCamera,start:now};
     if(cameraBlend){const t=Math.min(1,(now-cameraBlend.start)/300),ease=t*t*(3-2*t);
@@ -128,7 +147,7 @@ async function boot(){
     const actors=next.people=Y.Pedestrians46.create(next,campus,state);
     vehicles.crowd.attach(actors);
     actors.draw=(vp,eye,pass)=>{next.gameScenery.batches?.draw(vp,eye,pass);actors.matches?.draw(vp,eye,pass);city.draw(vp,eye,pass);vehicles.draw(vp,eye,sim,pass);};
-    ready=true;last=null;lastDistrict='';readyTime=performance.now();nextGreeting=readyTime+9000;
+    ready=true;last=null;nextFrameAt=0;lastDistrict='';readyTime=performance.now();nextGreeting=readyTime+9000;
     document.body.dataset.ready='true';$('loading').hidden=true;$('hud').hidden=false;syncHud(true);scene.focus({preventScroll:true});
     cancelAnimationFrame(frame);frame=requestAnimationFrame(tick);
   }catch(e){if(version===generation){next?.dispose();engine=null;showFailure(e);}}finally{warm?.dispose();}
