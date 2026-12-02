@@ -43,7 +43,7 @@ npm test
 
 校外远景使用固定版本 OpenFreeMap / OpenMapTiles 的 OSM 街廓。原始 25 块矢量数据与生成的几何都收在 `art/surroundings/`，用于空中视野的地平线过渡。建筑高度优先采用瓦片属性，缺少高度时使用示意体量。地面和飞行仍使用 PKU-3D 的活动边界。安装开发依赖后可运行 `node scripts/surroundings.mjs` 从随仓库的瓦片重建。
 
-人物使用带纹理、法线、粗糙度和骨骼的 Rocketbox 角色。步行与奔跑使用不同的动作捕捉素材，骑行用同一套骨骼对齐车把和踏板。公路车和轻型飞机各有三档模型，按投影尺寸切换。地面、阴影、反射、远景屋顶与树木细节沿用校园渲染器。车辆与角色参与校园深度测试、受光和反射。GPU 帧队列仍由 PKU-3D 控制。
+人物使用带纹理、法线、粗糙度和骨骼的 Rocketbox 角色。步行与奔跑使用不同的动作捕捉素材，骑行用同一套骨骼对齐车把和踏板。公路车和轻型飞机各有三档模型，按投影尺寸切换。默认使用 PKU-3D 的原生高画质。暂停菜单的「操作」页可切换额外的远景树木与屋顶分级，设置会保存在当前浏览器。两种模式都保留近景模型、阴影和反射。车辆与角色参与校园深度测试、受光和反射。GPU 帧队列仍由 PKU-3D 控制。
 
 `game/` 包含游戏源码和随站分发的运行库，`art/` 包含可直接使用的美术素材、模型和许可证。重新打包 JS 依赖可运行 `npm ci && node scripts/vendor.mjs`。角色提取脚本接受固定版本 Avatar Studio 的 ethan_casual.glb 或 mei_casual.glb，保留原始网格与图像。独立的奔跑动作可用 `node scripts/sprint.mjs` 从随仓库提供的 Microsoft Rocketbox FBX 重建。完整素材来源见 [署名](CREDITS.html) 及[校园数据许可](campus/DATA_LICENSE.md)。
 

@@ -4,7 +4,7 @@ import {GameSound} from './audio.js';
 import {Actors} from './actors.js';
 import {CampusMap} from './map.js';
 const $=id=>document.getElementById(id),scene=$('scene'),dialog=$('pause'),keys=new Set();
-const state={labels:false,time:0,escalatorTime:0,hour:10.5,season:1,weather:0,selected:0,isolate:0,explode:0,selection:[0,0,0,0],contact:true,detailLOD:true,mapClarity:true,distantDetail:true,vegetation:true,people:true,routeEdges:new Set(),highVisibilityBatch:true,walkView:'third',firstPerson:true};
+const state={labels:false,time:0,escalatorTime:0,hour:10.5,season:1,weather:0,selected:0,isolate:0,explode:0,selection:[0,0,0,0],contact:true,detailLOD:true,mapClarity:true,distantDetail:false,vegetation:true,people:true,routeEdges:new Set(),highVisibilityBatch:true,walkView:'third',firstPerson:true};
 let engine,sim,map,vehicles,city,frame=0,generation=0,last=null,lastHud=-Infinity,lastDistrict='',districtUntil=0,ready=false,drag=null;
 let nextGreeting=0,readyTime=0;
 function wake(){if(ready&&!frame&&!document.hidden&&!dialog.open){last=null;frame=requestAnimationFrame(tick);}}
@@ -13,6 +13,18 @@ const marks={...PLACES,tower};
 const sound=new GameSound();
 function soundButton(){const el=$('audio');el.textContent='游戏音效 · '+(sound.enabled?'开':'关');el.setAttribute('aria-pressed',String(sound.enabled));}
 $('audio').onclick=()=>{sound.toggle();soundButton();};soundButton();
+const distantSetting=$('distant-detail');
+try{state.distantDetail=localStorage.getItem('pku-gta.distant-detail')==='on';}catch{}
+function displayDistantSetting(){
+  distantSetting.setAttribute('aria-pressed',String(state.distantDetail));
+  distantSetting.textContent='远景树木与屋顶分级 · '+(state.distantDetail?'开':'关');
+}
+distantSetting.onclick=()=>{
+  state.distantDetail=!state.distantDetail;
+  try{localStorage.setItem('pku-gta.distant-detail',state.distantDetail?'on':'off');}catch{}
+  displayDistantSetting();
+};
+displayDistantSetting();
 let lastCameraMode='',lastCamera=null,cameraBlend=null;
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 const report=(s)=>{$('load-status').textContent=s;};
