@@ -29,6 +29,7 @@ export class PlayerPose{
     this.root=asset.scene;this.mixer=new AnimationMixer(this.root);
     this.idle=this.mixer.clipAction(asset.animations.find(a=>a.name==='Idle')).play();
     this.walk=this.mixer.clipAction(asset.animations.find(a=>a.name==='Walk')).play();
+    const run=asset.animations.find(a=>a.name==='Run');this.run=run?this.mixer.clipAction(run).play():null;this.run?.setEffectiveWeight(0);this.runWeight=0;
     this.walk.setEffectiveWeight(0);this.weight=0;this.lastTravel=0;
     this.bones={};this.root.traverse(o=>{if(o.isBone)this.bones[o.name.replace(/^mixamorig[:_]?/,'')]=o;});
     this.relaxed=this.bones.Hips.position.clone();
@@ -39,7 +40,9 @@ export class PlayerPose{
     const ground=sim.mode==='foot'&&!sim.boarding;
     const speed=ground?Math.min(8.4,travel/Math.max(dt,.001)):0;
     this.weight+=(Number(speed>.1)-this.weight)*(-Math.expm1(-12*dt));
-    this.walk.setEffectiveWeight(this.weight);this.idle.setEffectiveWeight(1-this.weight);
+    this.runWeight+=(Number(speed>3.5&&!!this.run)-this.runWeight)*(-Math.expm1(-11*dt));
+    this.run?.setEffectiveWeight(this.weight*this.runWeight);if(this.run)this.run.timeScale=Math.max(.85,Math.min(1.65,speed/6.5));
+    this.walk.setEffectiveWeight(this.weight*(1-this.runWeight));this.idle.setEffectiveWeight(1-this.weight);
     this.walk.timeScale=Math.max(1,Math.min(2.65,speed/1.55));this.mixer.update(dt);
     const h=this.bones.Hips;h.position.x=this.relaxed.x;h.position.z=this.relaxed.z;
     const pilot=sim.mode==='plane'||sim.boarding?.vehicle.type==='plane';

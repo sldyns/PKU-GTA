@@ -55,7 +55,8 @@ export class Actors{
     try{
       const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx);
       const names=['student','bike0','bike1','bike2','plane0','plane1','plane2','visitor'];
-      const models=await Promise.all(names.map(n=>loader.loadAsync(new URL(n+'.glb',base).href)));
+      const [models,run]=await Promise.all([Promise.all(names.map(n=>loader.loadAsync(new URL(n+'.glb',base).href))),fetch(new URL('run.json',base)).then(r=>{if(!r.ok)throw Error('跑步动作载入失败');return r.json();})]);
+      models[0].animations.push(models[0].animations[0].constructor.parse(run));
       for(let i=0;i<names.length;i++)a.addModel(names[i],models[i]);
       a.player=new PlayerPose(models[0]);a.visitor=new PlayerPose(models.at(-1));a.loaded=true;return a;
     }catch(e){a.dispose();throw e;}finally{ktx.dispose();}

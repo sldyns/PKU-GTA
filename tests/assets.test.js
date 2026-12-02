@@ -20,3 +20,11 @@ test('the city backdrop indexes complete triangles and matches its pinned source
   assert.equal(manifest.groups.reduce((n,g)=>n+g.count,0),manifest.indexCount);
   for(const tile of manifest.tiles)assert.equal(hash(readFileSync(new URL('source/'+tile.file,root))),tile.sha256);
 });
+test('sprinting uses a looped capture targeting the actual player skeleton',()=>{
+  const rig=gltf('student');
+  const names=new Set(rig.nodes.map(n=>n.name.replace(/:/g,'')));
+  const clip=JSON.parse(readFileSync(new URL('../art/actors/run.json',import.meta.url)));
+  assert.equal(clip.name,'Run');assert.ok(clip.duration>.4&&clip.duration<1);
+  assert.ok(clip.tracks.some(t=>t.name==='mixamorigLeftUpLeg.quaternion'));
+  for(const track of clip.tracks){assert.ok(names.has(track.name.split('.')[0]));assert.equal(track.times.length,31);assert.equal(track.times[0],0);assert.ok(track.values.every(Number.isFinite));}
+});

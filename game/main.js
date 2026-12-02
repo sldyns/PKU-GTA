@@ -95,7 +95,7 @@ async function boot(){
     sim=new Simulation(w,makeAirspace(Y,w));
     if(previous){
       Object.assign(sim,{bike:previous.bike,plane:previous.plane,mode:previous.mode,time:previous.time,stamina:previous.stamina,health:previous.health,recoveries:previous.recoveries||0,cameraYaw:previous.cameraYaw,cameraPitch:previous.cameraPitch});
-      w.position=[...previous.walker.position];w.yaw=previous.walker.yaw;w.supportY=previous.walker.supportFloor();w.supportPoint=w.position;
+      w.position=[...previous.walker.position];w.yaw=previous.walker.yaw;w.travel=previous.walker.travel;w.supportY=previous.walker.supportFloor();w.supportPoint=w.position;
     }
     map=new CampusMap(Y.CAMPUS,campus);report('正在准备角色与载具…');
     const layers=await Promise.allSettled([Actors.load(next),Surroundings.load(next)]);
