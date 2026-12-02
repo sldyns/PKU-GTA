@@ -109,14 +109,14 @@ def libraries(bundle):
         # Walking changes the target every frame, so the game keys a capture on
         # scene state and checks actual displacement and rotation separately.
         "const supported=probe&&probe.eligible(this,camera,state,mainVisible)": """this.gameScenery?.mirror?.beginFrame();
- const shore=this.gameScenery?.mirror?.atShore(camera,state,mainVisible)?this.gameScenery.mirror:null;
+ const shore=this.gameScenery?.mirror?.canReproject(camera,state,mainVisible)?this.gameScenery.mirror:null;
  const supported=probe&&(shore||(!this.gameScenery?.mirror||state.distantDetail)&&probe.eligible(this,camera,state,mainVisible))""",
         "const key=supported?probe.sceneKey(this,camera,state):null;": "const key=supported?(shore?shore.sceneKey(camera,state):probe.sceneKey(this,camera,state)):null;",
         "let use=!!(supported&&moving&&!jump&&(!tracker.live||tracker.live.key===key));": "let use=!!(supported&&(shore||(moving&&!jump&&(!tracker.live||tracker.live.key===key))));",
         "this.people?.prepare(this.vp,nextRefVP,this.state);": "this.people?.prepare(this.vp,nextRefVP,this.state);const shadowUpdated=this.shadowDirty;",
         "const refresh=use&&!probe.decide(": "const refresh=use&&(shore?shore.refresh(camera,state,tracker.live,key,shadowUpdated):!probe.decide(",
         "12,this,probeScene,nextRefVP);": "12,this,probeScene,nextRefVP));",
-        "Math.ceil(t.w*.035),padY=Math.ceil(t.h*.035)": "Math.ceil(t.w*(shore ? .07 : .035)),padY=Math.ceil(t.h*(shore ? .07 : .035))",
+        "Math.ceil(t.w*.035),padY=Math.ceil(t.h*.035)": "Math.ceil(t.w*(shore?.guardBand()??.035)),padY=Math.ceil(t.h*(shore?.guardBand()??.035))",
         "if(use){\n  this.refVP=nextRefVP;this.probeMode=": """if(use&&shore){
   shore.projection.present(tracker.live,nextRefVP,refresh,mainVisible);
   this.refVP=nextRefVP;this.reflectionProbeActive=false;
@@ -150,6 +150,32 @@ def libraries(bundle):
     }
     if all(runtime.count(key) == 1 for key in leaves):
         for key, replacement in leaves.items():
+            runtime = runtime.replace(key, replacement)
+    # The game can tune screen pixel count without switching the campus's
+    # geometry, material, shadow or antialiasing preset.
+    resolution = "const d=Math.min(window.devicePixelRatio||1,1.5)*quality,"
+    if runtime.count(resolution) == 1:
+        runtime = runtime.replace(resolution, resolution[:-1] + "*(this.gameRenderScale??1),")
+    # Match screen-size detail tests to the actual number of render pixels.
+    focal = "const lodEye=camera.eye,focal=this.canvas.clientHeight/"
+    if runtime.count(focal) == 1:
+        runtime = runtime.replace(focal, "const lodEye=camera.eye,focal=(this.gameAdaptive?Math.min(slot===3?this.reflectTarget.h:this.canvas.height,this.canvas.clientHeight)*(this.gameDetailScale??1):this.canvas.clientHeight)/")
+    # Retire the game scene at its own fence. The final resolve remains ordered
+    # after it, while the next frame can start recording without waiting for it.
+    # Permit a longer queue only at the lowest dynamic tiers.
+    queue = {
+        "return q.length<2;":
+            "return q.length<2||q.length<(this.gameQueueLimit||2)&&"
+            "performance.now()-(this.gameFenceTimes?.get(q[0])??-Infinity)<(this.gameQueueLimit===4?72:50);",
+        "this.present();\n this.frameAvailable();const presentedFence=g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE,0);":
+            "const sceneFence=this.gameQueueLimit>2?g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE,0):null;this.present();"
+            "\n this.frameAvailable();const presentedFence=sceneFence||g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE,0);",
+        "this.frameFences.push(presentedFence);g.flush();":
+            "this.frameFences.push(presentedFence);if(this.gameQueueLimit>2&&presentedFence)"
+            "(this.gameFenceTimes??=new WeakMap()).set(presentedFence,performance.now());g.flush();",
+    }
+    if all(runtime.count(key) == 1 for key in queue):
+        for key, replacement in queue.items():
             runtime = runtime.replace(key, replacement)
     return specialize_post(runtime)
 

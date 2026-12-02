@@ -37,17 +37,25 @@ export class Scenery{
     const r=b.resource,entry=this.records[r.hash];
     let choice=null;
     const leaves=b.uniformMaterial===45&&/leaves|crown/.test(b.qualityKey||'');
+    const trunk=b.qualityRole==='tree'&&b.uniformMaterial===6&&b.lodViews?.length===3&&
+      b.qualityKey?.endsWith('-wood');
     // The campus tree tiers preserve the authored silhouette and alpha coverage.
     // Collapsing those cards can cost more fill time than the vertices it saves.
-    if(b.qualityRole!=='tree'&&entry&&!r.page208&&!b.animated&&(b.primaryOpaque||leaves)&&!b.escalatorTreads){
+    if((b.qualityRole!=='tree'||trunk)&&entry&&!r.page208&&!b.animated&&(b.primaryOpaque||leaves)&&!b.escalatorTreads){
       const makeView=(offset,count,width)=>{
         const resource=Object.assign(Object.create(r),{indexBuffer:this.buffer,indexType:width===2?'uint16':'uint32',indexByteOffset:offset,indexByteOffset208:0,vertexCount:count,ranges:null});
         const view=Object.assign(Object.create(b),{resource,vertexCount:count,passes:new Map(),lodViews:null,rangeAccept:null,worldRanges:null,rangeBounds:null,distantRoofFit:null});
         this.views.push(view);return view;
       };
-      const mid=makeView(...entry.slice(0,3));
-      const far=entry.length===8?makeView(...entry.slice(4,7)):mid;
-      choice={mid,far,midError:entry[3],farError:entry[7]??entry[3],leaves};
+      const farEntry=trunk||entry.length===4?entry.slice(0,3):entry.slice(4,7);
+      const reduced=makeView(...farEntry);
+      if(trunk){
+        choice={mid:b.lodViews[1],far:b.lodViews[2],midError:0,farError:0,tree:true,
+          distantTrunk:reduced,trunkError:entry[3]};
+      }else{
+        const mid=entry.length===4?reduced:makeView(...entry.slice(0,3));
+        choice={mid,far:reduced,midError:entry[3],farError:entry[7]??entry[3],leaves};
+      }
     }else if(b.lodViews?.length===3){
       const tree=b.qualityRole==='tree';
       choice={mid:b.lodViews[1],far:b.lodViews[2],midError:0,farError:0,tree};
@@ -70,12 +78,29 @@ export class Scenery{
   select(b,context,count,stream){
     if(context.slot!==0&&context.slot!==3||context.state.distantDetail||context.state.isolate||context.state.explode)return null;
     const option=this.prepare(b);if(!option)return null;
-    const a=option.box,[x,y,z]=context.lodEye,focal=context.focal,scale=option.maxScale;
-    const dx=Math.max(a[0]-x,x-a[3],0),dy=Math.max(a[1]-y,y-a[4],0),dz=Math.max(a[2]-z,z-a[5],0);
-    const mid=Math.max(option.leaves?55:32,option.midError*scale*focal,option.tree?option.reach*focal/230:0);
-    const far=Math.max(mid+28,option.leaves?160:95,option.farError*scale*focal/1.4,option.tree?option.reach*focal/95:0);
+    const [x,y,z]=context.lodEye,focal=context.focal,scale=option.maxScale;
+    const a=option.box;
+    const exact=this.engine?.gameAdaptive&&b.count===1&&b.resource.waterLocalBox&&
+      b.waterBoundSource===b.resource.waterLocalBox&&b.waterDrawBounds;
+    const dx=exact?Math.max(0,Math.abs(x-exact[0])-exact[3]):Math.max(a[0]-x,x-a[3],0);
+    const dy=exact?Math.max(0,Math.abs(y-exact[1])-exact[4]):Math.max(a[1]-y,y-a[4],0);
+    const dz=exact?Math.max(0,Math.abs(z-exact[2])-exact[5]):Math.max(a[2]-z,z-a[5],0);
+    const adaptive=this.engine?.gameAdaptive;
+    // Small, opaque ornaments and finely tessellated relief can exceed their
+    // projected detail budget well before the standard building transition.
+    const fineRelief=adaptive&&!option.leaves&&!option.tree&&b.count===1&&b.vertexCount>=18000&&option.midError*scale<=.025;
+    const smallOrnament=adaptive&&b.count>1&&scale<=.15&&!option.leaves&&!option.tree;
+    const localTier=fineRelief||smallOrnament;
+    const midFloor=localTier?3.5:option.leaves?55:32;
+    const farFloor=localTier?(smallOrnament?8:25):option.leaves?160:95;
+    const mid=Math.max(midFloor,option.midError*scale*focal*(localTier?2.2:1),option.tree?option.reach*focal/230:0);
+    const trunkView=adaptive&&option.distantTrunk;
+    const farView=trunkView||option.far;
+    const far=Math.max(mid+(localTier?4:28),farFloor,
+      (trunkView?option.trunkError*.7:option.farError*(localTier?1.4:1/1.4))*scale*focal,
+      option.tree?option.reach*focal/95:0);
     const boxDistance=dx*dx+dy*dy+dz*dz;
-    if(boxDistance>far*far)return [{b:option.far,count}];
+    if(boxDistance>far*far)return [{b:farView,count}];
     // For a single item the spatial box is already specific to the surface.
     if(count===1&&b.count===1)return boxDistance>mid*mid?[{b:option.mid,count}]:null;
     const far2=(far+option.reach)**2,near2=(mid+option.reach)**2;
@@ -88,7 +113,7 @@ export class Scenery{
       this.levels[n]=tier;totals[tier]++;
     }
     if(totals[0]===count)return null;
-    const views=[b,option.mid,option.far],only=totals.indexOf(count);if(only>=0)return [{b:views[only],count}];
+    const views=[b,option.mid,farView],only=totals.indexOf(count);if(only>=0)return [{b:views[only],count}];
     if(this.scratch.length<count*28)this.scratch=new Float32Array(count*28);
     this.scratch.set(data.subarray(offset,offset+count*28));
     const write=[offset,offset+totals[0]*28,offset+(totals[0]+totals[1])*28];

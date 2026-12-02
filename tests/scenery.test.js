@@ -33,8 +33,8 @@ test('shore reprojection reuses colour and depth only inside the captured camera
   m.e={waterLevel:0,aspect:4/3,qualityPreset:'high',reflectTarget:target,probeTarget:{w:912,h:684},lastReflection:10};
   const c={eye:[0,2,0],target:[0,1,-5],fov:.85},s={firstPerson:true,time:10};
   const live={when:10,key:'day',target};
-  assert.ok(m.atShore(c,s,{hasWater:true}));
-  assert.equal(m.atShore(c,{...s,distantDetail:true},{hasWater:true}),false);
+  assert.ok(m.canReproject(c,s,{hasWater:true}));
+  assert.equal(m.canReproject(c,{...s,distantDetail:true},{hasWater:true}),false);
   assert.ok(m.refresh(c,s,null,'day',false));
   assert.equal(m.refresh({...c,eye:[.08,2,0],target:[.08,1,-5]},{...s,time:10.1},live,'day',false),false);
   assert.ok(m.refresh({...c,target:[4,1,-3]},s,live,'day',false));
@@ -122,4 +122,19 @@ test('shore warp only clips a proven half-plane and preserves wave sampling at t
   assert.deepEqual(shoreWindow(e,visible,m,target),[0,0,600,205]);
   water.waterRanges[0][6]=2;assert.equal(shoreWindow(e,visible,m,target),null);
   water.count=2;assert.equal(shoreWindow(e,visible,m,target),null);
+});
+
+
+test('a moving flight camera can reuse a reflection through small FOV changes',()=>{
+  const m=Object.create(GameMirror.prototype),target={w:640,h:500};
+  m.e={waterLevel:0,aspect:1.28,qualityPreset:'high',gameAdaptive:true,
+    reflectTarget:target,probeTarget:{w:896,h:700},canvas:{width:860,height:680},lastReflection:12};
+  const camera={eye:[60,42,0],target:[60,40,-10],fov:.85},s={time:12};
+  const key=m.sceneKey(camera,s),live={when:12,key,target};
+  const changed={eye:[60,42,-1],target:[60,40,-11],fov:.87};
+  assert.ok(m.canReproject(camera,s,{hasWater:true}));
+  assert.ok(m.refresh(camera,s,null,key,false));
+  assert.equal(m.sceneKey(changed,s),key);
+  assert.equal(m.refresh(changed,{time:12.2},live,key,false),false);
+  assert.ok(m.refresh({...camera,fov:1.4},{time:12.2},live,key,false));
 });

@@ -47,11 +47,26 @@ export class CampusMap {
     const ux=X=>w/2+(X-px)*scale,uz=Z=>h/2+(Z-pz)*scale;
     if(full){this.transform={w,h,px,pz,scale};}
     else{
-      const key=[x,z,sim.cameraYaw,sim.mode,sim.heading,sim.bike.x,sim.bike.z,sim.heli.x,sim.heli.z,this.pin?.x,this.pin?.z].join(',');
+      const pixel=metres=>Math.round(metres*scale);
+      const anglePixel=radians=>Math.round(radians*w*.5);
+      const key=[pixel(x),pixel(z),anglePixel(sim.cameraYaw),sim.mode,anglePixel(sim.heading),
+        pixel(sim.bike.x),pixel(sim.bike.z),pixel(sim.heli.x),pixel(sim.heli.z),this.pin?.x,this.pin?.z].join(',');
       if(key===this.lastRadar)return;this.lastRadar=key;
     }
     ctx.fillStyle='#38443f';ctx.fillRect(0,0,w,h);ctx.save();ctx.translate(w/2,h/2);ctx.rotate(-angle);
-    ctx.drawImage(this.atlas,(a-px)*scale,(b-pz)*scale,this.atlas.width*scale/this.scale,this.atlas.height*scale/this.scale);
+    const atlas=this.atlas,ratio=scale/this.scale;
+    if(full)ctx.drawImage(atlas,(a-px)*scale,(b-pz)*scale,atlas.width*ratio,atlas.height*ratio);
+    else{
+      // Crop in atlas pixels before rotating. Include the corners of the
+      // rotated radar and a texel for filtering.
+      const spanX=(Math.abs(cos)*w+Math.abs(sin)*h)/(2*ratio)+1;
+      const spanZ=(Math.abs(sin)*w+Math.abs(cos)*h)/(2*ratio)+1;
+      const ax=(px-a)*this.scale,az=(pz-b)*this.scale;
+      const left=Math.max(0,Math.floor(ax-spanX)),top=Math.max(0,Math.floor(az-spanZ));
+      const width=Math.min(atlas.width,Math.ceil(ax+spanX))-left;
+      const height=Math.min(atlas.height,Math.ceil(az+spanZ))-top;
+      if(width>0&&height>0)ctx.drawImage(atlas,left,top,width,height,(left-ax)*ratio,(top-az)*ratio,width*ratio,height*ratio);
+    }
     ctx.restore();
     const unit=full?Math.max(.85,h/430):w/244;
     if(full){ctx.font='bold '+Math.round(10*unit)+'px sans-serif';ctx.lineWidth=3*unit;ctx.strokeStyle='#303b35';ctx.fillStyle='#f2f0dd';

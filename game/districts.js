@@ -79,7 +79,7 @@ export class Districts{
     const e=this.e,g=this.g,p=pass===0&&this.opaque?this.opaque:this.program;
     if(pass===0){this.mainTriangles=0;this.mainCalls=0;}
     const depth=this.e.gameScenery?.walls?.passes.get(pass);
-    const flags=this.active({slot:pass,lodEye:e.camera.eye,focal:e.canvas.clientHeight/(2*Math.tan((e.camera.fov||.8)/2)),state:e.state});if(!flags)return;
+    const flags=this.active({slot:pass,lodEye:e.camera.eye,focal:(e.gameAdaptive?Math.min(pass===3?e.reflectTarget.h:e.canvas.height,e.canvas.clientHeight)*(e.gameDetailScale??1):e.canvas.clientHeight)/(2*Math.tan((e.camera.fov||.8)/2)),state:e.state});if(!flags)return;
     const planes=window.YY.M.frustum(vp);let bound=false,draws=0;
     for(let i=0;i<this.groups.length;i++){
       if(!flags[i])continue;
