@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {Occlusion} from '../game/occlusion.js';
 import {GameMirror} from '../game/mirror.js';
+import {Scenery} from '../game/scenery.js';
 
 test('a wall hides only a fully covered box behind it',()=>{
   const walls=new Occlusion(new Float32Array([-1.5,-1.5,3, 1.5,-1.5,3, 1.5,1.5,3, -1.5,1.5,3]));
@@ -20,9 +21,21 @@ test('mirror capture renews on a cut or a lighting change and has bounded reuse'
   const m=Object.create(GameMirror.prototype);
   Object.assign(m,{e:{waterLevel:0,lastReflection:1,canvas:{width:800,height:500}},pending:[],step:0,skipped:0});
   const c={eye:[0,2,0],target:[0,1,-6]},s={hour:10.5,season:1,weather:0};
-  assert.ok(m.needs(c,s));assert.equal(m.needs(c,s),false);assert.equal(m.needs(c,s),false);assert.ok(m.needs(c,s));
+  assert.ok(m.needs(c,s));assert.equal(m.needs(c,s),false);assert.equal(m.needs(c,s),false);m.lastCaptureTime-=240;assert.ok(m.needs(c,s));
   assert.ok(m.needs({...c,eye:[15,2,0]},s));
   assert.ok(m.needs(c,{...s,hour:11}));
+});
+
+test('approaching a campus mesh restores the medium tier then the original geometry',()=>{
+  const records=JSON.parse(readFileSync(new URL('../art/scenery/catalog.json',import.meta.url))).records;
+  const [hash,entry]=Object.entries(records).find(([,r])=>r.length===8);
+  const scenery=Object.assign(Object.create(Scenery.prototype),{records,byBucket:new WeakMap(),views:[],buffer:{}});
+  const data=new Float32Array(28);data[0]=data[5]=data[10]=data[15]=1;
+  const mesh={resource:{hash},count:1,primaryOpaque:true,data,spatial:[0,0,0,1,0]};
+  const select=z=>scenery.select(mesh,{slot:0,state:{},lodEye:[0,0,z],focal:1},1,{data,used:0});
+  assert.equal(select(2000)[0].b.vertexCount,entry[5]);
+  assert.equal(select(55)[0].b.vertexCount,entry[1]);
+  assert.equal(select(5),null);
 });
 
 test('the offline distance meshes address valid source indices and district rows',()=>{
@@ -33,11 +46,16 @@ test('the offline distance meshes address valid source indices and district rows
   assert.equal(catalog.scene,districts.scene);
   const bytes=get(path,'indices.bin');assert.equal(bytes.length,catalog.bytes);
   const source=new Map(scene.meshes.map(m=>[m.hash,m]));
-  for(const [hash,[offset,count,width,error]] of Object.entries(catalog.records)){
-    assert.ok(offset%4===0&&count%3===0&&count>0&&error>=0&&offset+count*width<=bytes.length);
-    assert.ok([2,4].includes(width));
-    const mesh=source.get(hash);if(!mesh)continue;
-    for(let i=offset,end=i+count*width;i<end;i+=width)assert.ok((width===2?bytes.readUInt16LE(i):bytes.readUInt32LE(i))<mesh.uniqueVertexCount);
+  for(const [hash,record] of Object.entries(catalog.records)){
+    const mesh=source.get(hash);
+    assert.ok(record.length===4||record.length===8);
+    if(record.length===8)assert.ok(record[5]<record[1]);
+    for(let tier=0;tier<record.length;tier+=4){
+      const [offset,count,width,error]=record.slice(tier,tier+4);
+      assert.ok(offset%4===0&&count%3===0&&count>0&&error>=0&&offset+count*width<=bytes.length);
+      assert.ok([2,4].includes(width));
+      if(mesh)for(let i=offset,end=i+count*width;i<end;i+=width)assert.ok((width===2?bytes.readUInt16LE(i):bytes.readUInt32LE(i))<mesh.uniqueVertexCount);
+    }
   }
   const data=gunzipSync(get(path,'districts.bin.gz'));
   assert.equal(data.length,districts.vertices*36+districts.indices*4);

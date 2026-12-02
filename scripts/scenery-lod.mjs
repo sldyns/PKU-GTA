@@ -49,6 +49,16 @@ for(const [i,count] of [...frequency].sort(([a],[b])=>meshes[a].buffer.chunk-mes
   records[m.hash]=[bytes,lod.length,Type.BYTES_PER_ELEMENT,error*scale];
   partsByHash.set(m.hash,data);parts.push(data);bytes+=data.length;
   if(bytes%4){parts.push(Buffer.alloc(2));bytes+=2;}
+  // The horizon tier shares the high-resolution vertex and material buffers.
+  // Keep normal and UV seams in the error metric even at the smallest scale.
+  const [horizon,horizonError]=simplify.simplifyWithAttributes(indices,points,8,attr,5,
+    [.018,.018,.018,.002,.002],null,Math.max(12,Math.floor(indices.length*.035/3)*3),.07,['Permissive']);
+  if(horizon.length>0&&horizon.length<lod.length*.8){
+    const far=Buffer.from(new Type(horizon).buffer);
+    records[m.hash].push(bytes,horizon.length,Type.BYTES_PER_ELEMENT,horizonError*scale);
+    parts.push(far);bytes+=far.length;
+    if(bytes%4){parts.push(Buffer.alloc(2));bytes+=2;}
+  }
 }
 await mkdir(output,{recursive:true});
 await writeFile(new URL('indices.bin',output),Buffer.concat(parts));

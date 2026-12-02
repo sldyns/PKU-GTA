@@ -33,7 +33,7 @@ function resize(){engine?.resize(innerWidth,innerHeight);if(sim&&dialog.open)map
 function resetInput(){sound.silence();keys.clear();drag=null;last=null;}
 function menu(){
   if(!ready)return;
-  if(dialog.open){dialog.close();wake();scene.focus({preventScroll:true});}else{resetInput();cancelAnimationFrame(frame);frame=0;dialog.showModal();showMap(true);$('pause-district').textContent=lastDistrict;$('pause-time').textContent=$('status').querySelector('time').textContent+'　/　林悦';$('resume').focus();}
+  if(dialog.open){dialog.close();wake();scene.focus({preventScroll:true});}else{resetInput();cancelAnimationFrame(frame);frame=0;dialog.showModal();showMap(true);$('pause-district').textContent=lastDistrict;$('pause-time').textContent=$('status').querySelector('time').textContent+'　/　彭于晏';$('resume').focus();}
 }
 function syncHud(force=false){
   const now=performance.now();if(!force&&document.body.dataset.mode===sim.mode&&now-lastHud<110)return;lastHud=now;

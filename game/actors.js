@@ -18,13 +18,30 @@ const fragment=`#version 300 es
 precision highp float;precision highp sampler2DShadow;
 uniform sampler2D albedo,normalMap,roughMap;uniform sampler2DShadow shade;
 uniform vec3 tint,sun,eye;uniform float opacity,roughness,metalness;
-uniform bool hasNormal,shadowPass,hdr,cutout,livery;
+uniform bool hasNormal,shadowPass,hdr,cutout,livery;uniform int garment;
 in vec2 texUV;in vec3 nrm,world,shadowCoord,local;out vec4 outColor;
 void main(){vec4 c=texture(albedo,texUV);if(c.a*opacity<(cutout?.42:.025))discard;
 if(shadowPass){outColor=vec4(.014,.018,.017,.28);return;}
-vec3 n=normalize(nrm);if(hasNormal){vec3 p=dFdx(world),q=dFdy(world);vec2 u=dFdx(texUV),v=dFdy(texUV);vec3 t=cross(q,n)*u.x+cross(n,p)*v.x;vec3 b=cross(q,n)*u.y+cross(n,p)*v.y;float sz=max(dot(t,t),dot(b,b));if(sz>.000000000001){vec3 detail=texture(normalMap,texUV).xyz*2.-1.;n=normalize(mat3(t*inversesqrt(sz),b*inversesqrt(sz),n)*detail);}}
+vec3 n=normalize(nrm);if(hasNormal){vec3 p=dFdx(world),q=dFdy(world);vec2 u=dFdx(texUV),v=dFdy(texUV);vec3 t=cross(q,n)*u.x+cross(n,p)*v.x;vec3 b=cross(q,n)*u.y+cross(n,p)*v.y;float sz=max(dot(t,t),dot(b,b));if(sz>.000000000001){vec3 detail=texture(normalMap,texUV).xyz*2.-1.;if(garment==4)detail.xy*=.56;n=normalize(mat3(t*inversesqrt(sz),b*inversesqrt(sz),n)*detail);}}
 float vis=1.;if(all(greaterThan(shadowCoord,vec3(0)))&&all(lessThan(shadowCoord,vec3(1))))vis=texture(shade,vec3(shadowCoord.xy,shadowCoord.z-.00055));
 vec3 base=c.rgb*tint;
+// Bind-pose coordinates keep the panels and trim sewn to the animated mesh.
+if(garment==1){
+  float x=abs(local.x),edge=1.447-.40*x,aa=max(.0012,fwidth(local.y));
+  vec3 ink=vec3(.19,.31,.33);
+  float panel=smoothstep(edge-aa,edge+aa,local.y);
+  float sleeve=smoothstep(.16,.225,x);
+  base*=mix(vec3(1.),ink,max(panel,sleeve));
+  float piping=1.-smoothstep(.0015,.0015+aa,abs(local.y-edge+.006));
+  base=mix(base,vec3(.68,.48,.26),piping*(1.-sleeve)*.8);
+  if(local.z>.018&&x<.015){float zip=1.-smoothstep(.0018,.004+fwidth(local.x),x);base=mix(base,vec3(.055,.077,.079),zip);}
+  if(local.y<1.027&&x<.19)base*=vec3(.72,.77,.75);
+}
+if(garment==2){
+  // A small woven contrast at the ankle.
+  base*=mix(vec3(1.),vec3(.66,.72,.73),1.-smoothstep(.09,.12,local.y));
+}
+if(garment==3&&local.y<.026)base=mix(base,vec3(.54,.55,.48),.72);
 if(livery){float wing=abs(local.x);if((local.y>1.55&&(wing>5.02||(wing>4.80&&wing<4.91)))||(local.z< -2.92&&local.y>1.68&&abs(local.x)<.16))base*=vec3(.32,.026,.044);}
 vec4 mr=texture(roughMap,texUV);float r=clamp(mr.g*roughness,.1,1.),metal=mr.b*metalness;
 float lambert=max(dot(n,sun),0.);vec3 h=normalize(normalize(eye-world)+sun);float glossy=pow(max(dot(n,h),0.),mix(90.,5.,r*r));
@@ -63,7 +80,7 @@ export class Actors{
   }
   constructor(engine){
     this.engine=engine;this.gl=engine.gl;const g=this.gl;this.program=program(g);
-    this.u=Object.fromEntries(('vp model partMatrix livery lightVP bindMatrix bindInverse skin shadowPass palette sun floorY albedo normalMap roughMap shade tint eye opacity roughness metalness hasNormal hdr cutout').split(' ').map(k=>[k,g.getUniformLocation(this.program,k)]));
+    this.u=Object.fromEntries(('vp model partMatrix livery garment lightVP bindMatrix bindInverse skin shadowPass palette sun floorY albedo normalMap roughMap shade tint eye opacity roughness metalness hasNormal hdr cutout').split(' ').map(k=>[k,g.getUniformLocation(this.program,k)]));
     this.models={};this.textures=new Map();this.resources=[];this.lastTime=-1;this.placement=new Matrix4();this.combined=new Matrix4();this.p=new Vector3();this.q=new Quaternion();this.euler=new Euler();this.scale=new Vector3(1,1,1);
     const makePalette=()=>{const palette=g.createTexture();g.bindTexture(g.TEXTURE_2D,palette);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
     g.texImage2D(g.TEXTURE_2D,0,g.RGBA32F,4,80,0,g.RGBA,g.FLOAT,null);return palette;};
@@ -98,7 +115,7 @@ export class Actors{
       const indices=idx?idx.array:Uint32Array.from({length:count},(_,i)=>i);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
       const m=o.material;list.push({o,vao,n:indices.length,type:indices.BYTES_PER_ELEMENT===4?gl.UNSIGNED_INT:indices.BYTES_PER_ELEMENT===2?gl.UNSIGNED_SHORT:gl.UNSIGNED_BYTE,
-        tex:this.texture(m.map,true),normal:this.texture(m.normalMap,false),rough:this.texture(m.roughnessMap,false),m,hair:o.name==='Hair',glass:m.transparent&&o.name!=='Hair'});
+        tex:this.texture(m.map,true),normal:this.texture(m.normalMap,false),rough:this.texture(m.roughnessMap,false),m,garment:name==='student'?({Top_shirt:1,Trousers:2,Shoes:3,m008_head:4}[m.name]||0):0,hair:o.name==='Hair',glass:m.transparent&&o.name!=='Hair'});
     });
     gl.bindVertexArray(null);asset.scene.updateMatrixWorld(true);
     list.sort((a,b)=>Number(a.glass)-Number(b.glass));this.models[name]={root:asset.scene,list,parts,hasGlass:list.some(p=>p.glass)};
@@ -146,7 +163,7 @@ export class Actors{
       const {o,m}=part;if(part.glass!==glassOnly||shadow&&part.glass)continue;
       g.uniformMatrix4fv(u.model,false,this.combined.multiplyMatrices(this.placement,o.matrixWorld).elements);
       g.uniformMatrix4fv(u.partMatrix,false,o.matrixWorld.elements);g.uniform1i(u.livery,Number(m.name==='paint_white'));
-      g.uniform1i(u.skin,Number(!!o.isSkinnedMesh));
+      g.uniform1i(u.garment,part.garment);g.uniform1i(u.skin,Number(!!o.isSkinnedMesh));
       if(o.isSkinnedMesh){g.activeTexture(g.TEXTURE4);g.bindTexture(g.TEXTURE_2D,model===this.models.visitor?this.visitorPalette:this.palette);}
       if(o.isSkinnedMesh){g.uniformMatrix4fv(u.bindMatrix,false,o.bindMatrix.elements);g.uniformMatrix4fv(u.bindInverse,false,o.bindMatrixInverse.elements);}
       g.uniform3f(u.tint,m.color.r,m.color.g,m.color.b);g.uniform1i(u.cutout,Number(part.hair||m.alphaTest>0));g.uniform1i(u.hasNormal,Number(!!m.normalMap));

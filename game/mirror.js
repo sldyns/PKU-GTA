@@ -22,13 +22,16 @@ export class GameMirror{
   needs(camera,s){
     this.poll();this.step++;if(s.distantDetail){this.capture=null;return true;}
     const e=this.e,current=pose(camera),stamp=[s.hour,s.season,s.weather,s.distantDetail,e.waterLevel,e.canvas.width,e.canvas.height].join('/');
-    const seen=this.lastSeen,hidden=seen&&!seen.visible&&this.step-seen.index<=5&&close(seen.pose,current,4,.996);
-    const range=hidden?5:Math.max(.7,Math.min(4.5,(camera.eye[1]-e.waterLevel)*.027));
-    const age=this.step-(this.lastStep||0);
-    if(e.lastReflection>=0&&stamp===this.stamp&&age<(hidden?7:3)&&close(this.capture,current,range,hidden?.988:.998)){
+    const seen=this.lastSeen,hidden=seen&&!seen.visible&&this.step-seen.index<=8&&close(seen.pose,current,5,.996);
+    // Reprojection uses the saved capture matrix. Camera cuts, lighting changes
+    // and water coming back into view must bypass the reuse window.
+    const now=performance.now(),age=now-this.lastCaptureTime;
+    const range=hidden?10:Math.max(1.25,Math.min(7,(camera.eye[1]-e.waterLevel)*.045));
+    if(e.lastReflection>=0&&stamp===this.stamp&&!(this.hiddenAtCapture&&!hidden)&&
+       age<(hidden?850:220)&&close(this.capture,current,range,hidden?.982:.998)){
       this.skipped++;return false;
     }
-    this.capture=current;this.stamp=stamp;this.lastStep=this.step;return true;
+    this.capture=current;this.stamp=stamp;this.lastCaptureTime=now;this.hiddenAtCapture=hidden;return true;
   }
   observe(camera,visible){
     if(this.e.state.distantDetail||!visible.hasWater||this.step%2||this.pending.length>=3)return;

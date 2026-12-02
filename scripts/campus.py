@@ -39,6 +39,9 @@ def libraries(bundle):
         "const crossingPlanes=[];": "const crossingPlanes=[];const gameDepth=this.gameScenery?.walls?.forView(context);",
     }
     mirror = {
+        # The campus probe has its own capture scheduler. Game mode uses a
+        # matched texture/projection pair for both moving and stationary views.
+        "const supported=probe&&probe.eligible": "const supported=(!this.gameScenery?.mirror||state.distantDetail)&&probe&&probe.eligible",
         "if(mainVisible.hasWater&&(use?refresh:": "if(mainVisible.hasWater&&(use||this.gameScenery?.mirror?.needs(camera,state)!==false)&&(use?refresh:",
         "this.draw(this.main,this.vp,camera.eye,0);": "this.draw(this.main,this.vp,camera.eye,0); if(!use)this.gameScenery?.mirror?.observe(camera,mainVisible);",
     }
