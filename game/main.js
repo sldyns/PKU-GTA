@@ -106,6 +106,10 @@ async function boot(){
     const w=Y.WalkNetwork.createWalker(Y.CAMPUS,campus,{clock:()=>performance.now(),immediate:()=>motion.matches});
     const previous=sim;
     sim=new Simulation(w,makeAirspace(Y,w));
+    if(!previous){
+      const start=new URLSearchParams(location.search).get('start');
+      if(start&&Object.hasOwn(PLACES,start))sim.travelTo(start);
+    }
     if(previous){
       Object.assign(sim,{bike:previous.bike,plane:previous.plane,mode:previous.mode,time:previous.time,stamina:previous.stamina,jump:previous.jump,groundSpeed:previous.groundSpeed,health:previous.health,recoveries:previous.recoveries||0,cameraYaw:previous.cameraYaw,cameraPitch:previous.cameraPitch});
       w.position=[...previous.walker.position];w.yaw=previous.walker.yaw;w.travel=previous.walker.travel;w.supportY=previous.walker.supportFloor();w.supportPoint=w.position;

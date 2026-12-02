@@ -39,11 +39,34 @@ def libraries(bundle):
         "const crossingPlanes=[];": "const crossingPlanes=[];const gameDepth=this.gameScenery?.walls?.forView(context);",
     }
     mirror = {
-        # The campus probe has its own capture scheduler. Game mode uses a
-        # matched texture/projection pair for both moving and stationary views.
-        "const supported=probe&&probe.eligible": "const supported=(!this.gameScenery?.mirror||state.distantDetail)&&probe&&probe.eligible",
+        # Include a guard around the visible water when filling a shore capture.
+        # It is safe to cull draws outside this expanded union during capture.
+        "const padX=.003+3/target.w+64*epsilon,padY=.003+3/target.h+64*epsilon;":
+            "const guard=store.guard||0,padX=guard+.003+3/target.w+64*epsilon,padY=guard+.003+3/target.h+64*epsilon;",
+        "const rx=4/canvas.width+64*epsilon,ry=4/canvas.height+64*epsilon,rect=":
+            "const rx=2*(store.guard||0)+4/canvas.width+64*epsilon,ry=2*(store.guard||0)+4/canvas.height+64*epsilon,rect=",
+        "this.activeWaterMask=!use&&this.qualityPreset===":
+            "this.activeWaterMask=(!use||shore)&&this.qualityPreset===",
+        "state,this.waterCoverageStore||(this.waterCoverageStore={}),this.gardenReflectionWindow)":
+            "state,shore?shore.coverage:(this.waterCoverageStore||(this.waterCoverageStore={})),this.gardenReflectionWindow)",
+        # The upstream depth reprojection is designed for high-altitude orbits.
+        # Walking changes the target every frame, so the game keys a capture on
+        # scene state and checks actual displacement and rotation separately.
+        "const supported=probe&&probe.eligible(this,camera,state,mainVisible)": """const shore=this.gameScenery?.mirror?.atShore(camera,state,mainVisible)?this.gameScenery.mirror:null;
+ const supported=probe&&(shore||(!this.gameScenery?.mirror||state.distantDetail)&&probe.eligible(this,camera,state,mainVisible))""",
+        "const key=supported?probe.sceneKey(this,camera,state):null;": "const key=supported?(shore?shore.sceneKey(camera,state):probe.sceneKey(this,camera,state)):null;",
+        "let use=!!(supported&&moving&&!jump&&(!tracker.live||tracker.live.key===key));": "let use=!!(supported&&(shore||(moving&&!jump&&(!tracker.live||tracker.live.key===key))));",
+        "this.people?.prepare(this.vp,nextRefVP,this.state);": "this.people?.prepare(this.vp,nextRefVP,this.state);const shadowUpdated=this.shadowDirty;",
+        "const refresh=use&&!probe.decide(": "const refresh=use&&(shore?shore.refresh(camera,state,tracker.live,key,shadowUpdated):!probe.decide(",
+        "12,this,probeScene,nextRefVP);": "12,this,probeScene,nextRefVP));",
+        "Math.ceil(t.w*.035),padY=Math.ceil(t.h*.035)": "Math.ceil(t.w*(shore ? .07 : .035)),padY=Math.ceil(t.h*(shore ? .07 : .035))",
+        "if(use){\n  this.refVP=nextRefVP;this.probeMode=": """if(use&&shore){
+  shore.projection.present(tracker.live,nextRefVP,refresh,mainVisible);
+  this.refVP=nextRefVP;this.reflectionProbeActive=false;
+ }else if(use){
+  this.refVP=nextRefVP;this.probeMode=""",
         "if(mainVisible.hasWater&&(use?refresh:": "if(mainVisible.hasWater&&(use||this.gameScenery?.mirror?.needs(camera,state)!==false)&&(use?refresh:",
-        "this.draw(this.main,this.vp,camera.eye,0);": "this.draw(this.main,this.vp,camera.eye,0); if(!use)this.gameScenery?.mirror?.observe(camera,mainVisible);",
+        "this.draw(this.main,this.vp,camera.eye,0);": "if(shore)shore.primeLake(mainVisible); this.draw(this.main,this.vp,camera.eye,0); if(!use)this.gameScenery?.mirror?.observe(camera,mainVisible);",
     }
     if all(runtime.count(key) == 1 for key in mirror):
         for key, replacement in mirror.items():

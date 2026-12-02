@@ -4,6 +4,7 @@ export const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 export const PLACES = {
   gate: {x:-478, z:-150.5, yaw:1.87, label:'西校门'},
   lake: {x:-102, z:-76, yaw:.42, label:'未名湖'},
+  'boya-shore': {x:79, z:-71, yaw:5.67, label:'博雅塔湖岸'},
   field: {x:267, z:693, yaw:0, label:'五四运动场'}
 };
 const bikeName = '燕园单车', planeName = '燕园 · 云雀';

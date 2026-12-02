@@ -26,6 +26,21 @@ test('mirror capture renews on a cut or a lighting change and has bounded reuse'
   assert.ok(m.needs(c,{...s,hour:11}));
 });
 
+test('shore reprojection reuses colour and depth only inside the captured camera guard',()=>{
+  const m=Object.create(GameMirror.prototype),target={w:800,h:600};
+  m.e={waterLevel:0,aspect:4/3,qualityPreset:'high',reflectTarget:target,probeTarget:{w:912,h:684},lastReflection:10};
+  const c={eye:[0,2,0],target:[0,1,-5],fov:.85},s={firstPerson:true,time:10};
+  const live={when:10,key:'day',target};
+  assert.ok(m.atShore(c,s,{hasWater:true}));
+  assert.equal(m.atShore(c,{...s,distantDetail:true},{hasWater:true}),false);
+  assert.ok(m.refresh(c,s,null,'day',false));
+  assert.equal(m.refresh({...c,eye:[.08,2,0],target:[.08,1,-5]},{...s,time:10.1},live,'day',false),false);
+  assert.ok(m.refresh({...c,target:[4,1,-3]},s,live,'day',false));
+  assert.ok(m.refresh(c,s,live,'night',false));
+  assert.ok(m.refresh(c,{...s,time:10.4},live,'day',false));
+  assert.ok(m.refresh(c,s,{...live,target:{}},'day',false));
+});
+
 test('approaching a campus mesh restores the medium tier then the original geometry',()=>{
   const records=JSON.parse(readFileSync(new URL('../art/scenery/catalog.json',import.meta.url))).records;
   const [hash,entry]=Object.entries(records).find(([,r])=>r.length===8);
