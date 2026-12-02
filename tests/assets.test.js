@@ -8,3 +8,15 @@ test('both dressed characters include a compatible rig, full material textures a
 for(const [label,parts] of [['bike',['cranks','handlebar','pedal_L','pedal_R','wheel_F','wheel_R']],['plane',['propeller','aileron_L','aileron_R','rudder']]]){
   test(label+' retains articulated parts at each progressively cheaper LOD',()=>{let previous=Infinity;for(let i=0;i<3;i++){const d=gltf(label+i),names=d.nodes.map(n=>n.name);for(const p of parts)assert.ok(names.includes(p));const triangles=d.meshes.flatMap(m=>m.primitives).reduce((n,p)=>n+d.accessors[p.indices].count/3,0);assert.ok(triangles<previous);previous=triangles;}});
 }
+test('the city backdrop indexes complete triangles and matches its pinned source tiles',async()=>{
+  const {createHash}=await import('node:crypto');
+  const root=new URL('../art/surroundings/',import.meta.url);
+  const manifest=JSON.parse(readFileSync(new URL('city.json',root)));
+  const bytes=readFileSync(new URL('city.bin',root));
+  const hash=data=>createHash('sha256').update(data).digest('hex');
+  assert.equal(hash(bytes),manifest.sha256);
+  assert.equal(bytes.length,manifest.vertexBytes+manifest.indexCount*4);
+  assert.equal(manifest.indexCount%3,0);
+  assert.equal(manifest.groups.reduce((n,g)=>n+g.count,0),manifest.indexCount);
+  for(const tile of manifest.tiles)assert.equal(hash(readFileSync(new URL('source/'+tile.file,root))),tile.sha256);
+});

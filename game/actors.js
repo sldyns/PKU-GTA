@@ -6,25 +6,27 @@ const vertex=`#version 300 es
 precision highp float;
 layout(location=0) in vec3 pos;layout(location=1) in vec3 normal;layout(location=2) in vec2 uv;
 layout(location=3) in vec4 joints;layout(location=4) in vec4 weights;
-uniform mat4 vp,model,lightVP,bindMatrix,bindInverse;
+uniform mat4 vp,model,lightVP,bindMatrix,bindInverse,partMatrix;
 uniform bool skin,shadowPass;
 uniform highp sampler2D palette;uniform vec3 sun;uniform float floorY;
-out vec2 texUV;out vec3 nrm,world,shadowCoord;
+out vec2 texUV;out vec3 nrm,world,shadowCoord,local;
 mat4 bone(float i){int y=int(i);return mat4(texelFetch(palette,ivec2(0,y),0),texelFetch(palette,ivec2(1,y),0),texelFetch(palette,ivec2(2,y),0),texelFetch(palette,ivec2(3,y),0));}
 void main(){mat4 m=model;if(skin)m=m*bindInverse*(weights.x*bone(joints.x)+weights.y*bone(joints.y)+weights.z*bone(joints.z)+weights.w*bone(joints.w))*bindMatrix;
-vec4 w=m*vec4(pos,1.);world=w.xyz;nrm=normalize(transpose(inverse(mat3(m)))*normal);texUV=uv;vec4 light=lightVP*w;shadowCoord=light.xyz/light.w*.5+.5;
+vec4 w=m*vec4(pos,1.);world=w.xyz;local=(partMatrix*vec4(pos,1.)).xyz;nrm=normalize(transpose(inverse(mat3(m)))*normal);texUV=uv;vec4 light=lightVP*w;shadowCoord=light.xyz/light.w*.5+.5;
 if(shadowPass){float dy=max(0.,w.y-floorY);w.xz-=sun.xz*dy/max(.25,sun.y);w.y=floorY+.013;}gl_Position=vp*w;}`;
 const fragment=`#version 300 es
 precision highp float;precision highp sampler2DShadow;
 uniform sampler2D albedo,normalMap,roughMap;uniform sampler2DShadow shade;
 uniform vec3 tint,sun,eye;uniform float opacity,roughness,metalness;
-uniform bool hasNormal,shadowPass,hdr,cutout;
-in vec2 texUV;in vec3 nrm,world,shadowCoord;out vec4 outColor;
+uniform bool hasNormal,shadowPass,hdr,cutout,livery;
+in vec2 texUV;in vec3 nrm,world,shadowCoord,local;out vec4 outColor;
 void main(){vec4 c=texture(albedo,texUV);if(c.a*opacity<(cutout?.42:.025))discard;
 if(shadowPass){outColor=vec4(.014,.018,.017,.28);return;}
 vec3 n=normalize(nrm);if(hasNormal){vec3 p=dFdx(world),q=dFdy(world);vec2 u=dFdx(texUV),v=dFdy(texUV);vec3 t=cross(q,n)*u.x+cross(n,p)*v.x;vec3 b=cross(q,n)*u.y+cross(n,p)*v.y;float sz=max(dot(t,t),dot(b,b));if(sz>.000000000001){vec3 detail=texture(normalMap,texUV).xyz*2.-1.;n=normalize(mat3(t*inversesqrt(sz),b*inversesqrt(sz),n)*detail);}}
 float vis=1.;if(all(greaterThan(shadowCoord,vec3(0)))&&all(lessThan(shadowCoord,vec3(1))))vis=texture(shade,vec3(shadowCoord.xy,shadowCoord.z-.00055));
-vec3 base=c.rgb*tint;vec4 mr=texture(roughMap,texUV);float r=clamp(mr.g*roughness,.1,1.),metal=mr.b*metalness;
+vec3 base=c.rgb*tint;
+if(livery){float wing=abs(local.x);if((local.y>1.55&&(wing>5.02||(wing>4.80&&wing<4.91)))||(local.z< -2.92&&local.y>1.68&&abs(local.x)<.16))base*=vec3(.32,.026,.044);}
+vec4 mr=texture(roughMap,texUV);float r=clamp(mr.g*roughness,.1,1.),metal=mr.b*metalness;
 float lambert=max(dot(n,sun),0.);vec3 h=normalize(normalize(eye-world)+sun);float glossy=pow(max(dot(n,h),0.),mix(90.,5.,r*r));
 vec3 ambient=mix(vec3(.22,.24,.23),vec3(.56,.64,.70),n.y*.5+.5);
 vec3 lit=base*(ambient+lambert*vis*vec3(.90,.82,.71))*(1.-.25*metal)+glossy*vis*mix(vec3(.06),base,metal)*(1.-.65*r);
@@ -60,7 +62,7 @@ export class Actors{
   }
   constructor(engine){
     this.engine=engine;this.gl=engine.gl;const g=this.gl;this.program=program(g);
-    this.u=Object.fromEntries(('vp model lightVP bindMatrix bindInverse skin shadowPass palette sun floorY albedo normalMap roughMap shade tint eye opacity roughness metalness hasNormal hdr cutout').split(' ').map(k=>[k,g.getUniformLocation(this.program,k)]));
+    this.u=Object.fromEntries(('vp model partMatrix livery lightVP bindMatrix bindInverse skin shadowPass palette sun floorY albedo normalMap roughMap shade tint eye opacity roughness metalness hasNormal hdr cutout').split(' ').map(k=>[k,g.getUniformLocation(this.program,k)]));
     this.models={};this.textures=new Map();this.resources=[];this.lastTime=-1;this.placement=new Matrix4();this.combined=new Matrix4();this.p=new Vector3();this.q=new Quaternion();this.euler=new Euler();this.scale=new Vector3(1,1,1);
     const makePalette=()=>{const palette=g.createTexture();g.bindTexture(g.TEXTURE_2D,palette);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
     g.texImage2D(g.TEXTURE_2D,0,g.RGBA32F,4,80,0,g.RGBA,g.FLOAT,null);return palette;};
@@ -142,6 +144,7 @@ export class Actors{
     for(const part of model.list){
       const {o,m}=part;if(part.glass!==glassOnly||shadow&&part.glass)continue;
       g.uniformMatrix4fv(u.model,false,this.combined.multiplyMatrices(this.placement,o.matrixWorld).elements);
+      g.uniformMatrix4fv(u.partMatrix,false,o.matrixWorld.elements);g.uniform1i(u.livery,Number(m.name==='paint_white'));
       g.uniform1i(u.skin,Number(!!o.isSkinnedMesh));
       if(o.isSkinnedMesh){g.activeTexture(g.TEXTURE4);g.bindTexture(g.TEXTURE_2D,model===this.models.visitor?this.visitorPalette:this.palette);}
       if(o.isSkinnedMesh){g.uniformMatrix4fv(u.bindMatrix,false,o.bindMatrix.elements);g.uniformMatrix4fv(u.bindInverse,false,o.bindMatrixInverse.elements);}

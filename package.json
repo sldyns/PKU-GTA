@@ -10,7 +10,10 @@
     "verify:campus": "python3 scripts/campus.py verify"
   },
   "devDependencies": {
+    "@mapbox/vector-tile": "2.0.4",
+    "earcut": "3.0.2",
     "esbuild": "0.25.12",
+    "pbf": "4.0.1",
     "three": "0.180.0"
   }
 }

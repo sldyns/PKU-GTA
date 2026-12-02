@@ -1,11 +1,13 @@
 import {Simulation,makeAirspace,PLACES} from './simulation.js';
+import {Surroundings} from './surroundings.js';
 import {GameSound} from './audio.js';
 import {Actors} from './actors.js';
 import {CampusMap} from './map.js';
 const $=id=>document.getElementById(id),scene=$('scene'),dialog=$('pause'),keys=new Set();
 const state={labels:false,time:0,escalatorTime:0,hour:10.5,season:1,weather:0,selected:0,isolate:0,explode:0,selection:[0,0,0,0],contact:true,detailLOD:true,mapClarity:true,distantDetail:true,vegetation:true,people:true,routeEdges:new Set(),highVisibilityBatch:true,walkView:'third',firstPerson:true};
-let engine,sim,map,vehicles,frame=0,generation=0,last=null,lastHud=-Infinity,lastDistrict='',districtUntil=0,ready=false,drag=null;
+let engine,sim,map,vehicles,city,frame=0,generation=0,last=null,lastHud=-Infinity,lastDistrict='',districtUntil=0,ready=false,drag=null;
 let nextGreeting=0,readyTime=0;
+function wake(){if(ready&&!frame&&!document.hidden&&!dialog.open){last=null;frame=requestAnimationFrame(tick);}}
 const tower={x:152.4245,z:-71.395,label:'博雅塔'};
 const marks={...PLACES,tower};
 const sound=new GameSound();
@@ -18,7 +20,7 @@ function resize(){engine?.resize(innerWidth,innerHeight);if(sim&&dialog.open)map
 function resetInput(){sound.silence();keys.clear();drag=null;last=null;}
 function menu(){
   if(!ready)return;
-  if(dialog.open){dialog.close();scene.focus({preventScroll:true});}else{resetInput();dialog.showModal();showMap(true);$('pause-district').textContent=lastDistrict;$('pause-time').textContent=$('status').querySelector('time').textContent+'　/　自由探索';$('resume').focus();}
+  if(dialog.open){dialog.close();wake();scene.focus({preventScroll:true});}else{resetInput();cancelAnimationFrame(frame);frame=0;dialog.showModal();showMap(true);$('pause-district').textContent=lastDistrict;$('pause-time').textContent=$('status').querySelector('time').textContent+'　/　自由探索';$('resume').focus();}
 }
 function syncHud(force=false){
   const now=performance.now();if(!force&&now-lastHud<110)return;lastHud=now;
@@ -50,8 +52,8 @@ function showFailure(err){console.error(err);ready=false;cancelAnimationFrame(fr
 function tick(now){
   if(!ready)return;
   try{
+    frame=0;if(document.hidden||dialog.open){last=null;return;}
     frame=requestAnimationFrame(tick);
-    if(document.hidden||dialog.open){last=null;return;}
     const dt=last===null?0:Math.min(.16,(now-last)/1000);last=now;
     const down=(...codes)=>codes.some(c=>keys.has(c));
     const k={forward:Number(down('KeyW','ArrowUp'))-Number(down('KeyS','ArrowDown')),turn:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft')),run:down('ShiftLeft','ShiftRight'),lift:Number(down('KeyR'))-Number(down('KeyC'))};
@@ -95,10 +97,12 @@ async function boot(){
       w.position=[...previous.walker.position];w.yaw=previous.walker.yaw;w.supportY=previous.walker.supportFloor();w.supportPoint=w.position;
     }
     map=new CampusMap(Y.CAMPUS,campus);report('正在准备角色与载具…');
-    const loadedActors=await Actors.load(next);
-    if(version!==generation){loadedActors.dispose();return;}vehicles=loadedActors;
+    const layers=await Promise.allSettled([Actors.load(next),Surroundings.load(next)]);
+    const failure=layers.find(l=>l.status==='rejected');
+    if(version!==generation||failure){for(const l of layers)if(l.status==='fulfilled')l.value.dispose();if(failure)throw failure.reason;return;}
+    [vehicles,city]=layers.map(l=>l.value);
     const actors=next.people=Y.Pedestrians46.create(next,campus,state),original=actors.draw.bind(actors);
-    actors.draw=(vp,eye,pass)=>{original(vp,eye,pass);vehicles.draw(vp,eye,sim,pass);};
+    actors.draw=(vp,eye,pass)=>{original(vp,eye,pass);city.draw(vp,eye);vehicles.draw(vp,eye,sim,pass);};
     ready=true;last=null;lastDistrict='';readyTime=performance.now();nextGreeting=readyTime+9000;
     document.body.dataset.ready='true';$('loading').hidden=true;$('hud').hidden=false;syncHud(true);scene.focus({preventScroll:true});
     cancelAnimationFrame(frame);frame=requestAnimationFrame(tick);
@@ -106,8 +110,8 @@ async function boot(){
 }
 // Read-only telemetry for local verification and performance captures.
 Object.defineProperty(window,'PKUGTA',{get(){return ready?{mode:sim.mode,position:[...sim.position],heading:sim.heading,height:sim.vehicle?.y??sim.walker.supportHeight(),speed:sim.vehicle?.speed??0,airborne:sim.plane.airborne,bike:{x:sim.bike.x,z:sim.bike.z},plane:{x:sim.plane.x,z:sim.plane.z},sceneHash:YY.SCENE_PACKAGE46.sourceHash,renderedTriangles:engine.stats.drawnTriangles,quality:engine.qualityPreset,simulationSeconds:sim.time,readyTime,recoveries:sim.recoveries||0,actorTriangles:{...vehicles.counts},actorLod:{...vehicles.lod}}:null;}});
-addEventListener('resize',resize);addEventListener('blur',resetInput);document.addEventListener('visibilitychange',resetInput);
-scene.addEventListener('webglcontextlost',e=>{e.preventDefault();generation++;ready=false;document.body.dataset.ready='recovering';resetInput();cancelAnimationFrame(frame);if(dialog.open)dialog.close();$('loading').hidden=false;$('hud').hidden=true;report('正在恢复校园画面…');vehicles?.dispose();engine?.dispose();engine=null;});
+addEventListener('resize',resize);addEventListener('blur',resetInput);document.addEventListener('visibilitychange',()=>{resetInput();if(document.hidden){cancelAnimationFrame(frame);frame=0;}else wake();});
+scene.addEventListener('webglcontextlost',e=>{e.preventDefault();generation++;ready=false;document.body.dataset.ready='recovering';resetInput();cancelAnimationFrame(frame);if(dialog.open)dialog.close();$('loading').hidden=false;$('hud').hidden=true;report('正在恢复校园画面…');vehicles?.dispose();city?.dispose();engine?.dispose();engine=null;});
 scene.addEventListener('webglcontextrestored',boot);
 scene.addEventListener('pointerdown',e=>{if(!ready||drag)return;sound.unlock();drag={id:e.pointerId,x:e.clientX,y:e.clientY};scene.setPointerCapture(e.pointerId);});
 scene.addEventListener('pointermove',e=>{if(drag?.id!==e.pointerId)return;sim.look(e.clientX-drag.x,e.clientY-drag.y);drag.x=e.clientX;drag.y=e.clientY;});
