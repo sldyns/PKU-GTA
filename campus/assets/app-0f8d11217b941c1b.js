@@ -4041,12 +4041,34 @@ void main(){
   bool tabletWing=vId==195.&&vColor.a==8.;
   // A median 33-by-11-pixel brick in the photograph, registered to the
   // adjoining tablet. Keep the stronger fired-brick variation on these bays.
-  vec2 b=vUV/(tabletWing?vec2(.21,.070):vec2(.24,.060));b.x+=mod(floor(b.y),2.)*.5;
-  vec2 q=fract(b),fw=fwidth(b);
+  vec2 b=vUV/(tabletWing?vec2(.21,.070):vec2(.24,.060));
+  bool northDoor=vId==133.&&vColor.a==9.;
+  vec2 grid=b;
+  float stagger=mod(floor(b.y),2.)*.5;
+  b.x+=stagger;
+  vec2 q=fract(b),fw,sx,sy,pairSign;
+  if(northDoor){
+   // A cropped brick extrapolates its UV into the neighbouring helper pixel.
+   // Reconstruct that local derivative without differentiating the UV wrap.
+   const vec2 inset=vec2(.058,.116),scale=1.-2.*inset;
+   q=inset+scale*q;
+   pairSign=1.-2.*mod(floor(gl_FragCoord.xy),2.);
+   sx=dFdx(grid)*scale*pairSign.x;sy=dFdy(grid)*scale*pairSign.y;
+   float fittedY=floor(b.y)+q.y;
+   sx.x+=mod(floor(fittedY+sx.y),2.)*.5-stagger;
+   sy.x+=mod(floor(fittedY+sy.y),2.)*.5-stagger;
+   fw=abs(sx)+abs(sy);
+  }else fw=fwidth(b);
   vec2 aa=smoothstep(vec2(.015,.020),vec2(.035,.055)+fw,q)*smoothstep(vec2(.015,.020),vec2(.035,.055)+fw,1.-q);
   float mortar=aa.x*aa.y,fade=1.-smoothstep(.4,1.8,max(fw.x,fw.y)),tone=hash(floor(b))-.5;
   base*=.97+(tabletWing?.27:.045)*tone*fade;base*=mix(.80,1.,mix(1.,mortar,fade));rough=.95;
-  if(dist<50.)n=bump(n,mortar*.0013*fade);
+  if(dist<50.&&northDoor){
+   vec4 neighbour=fract(vec4(q+sx,q+sy));
+   vec4 lo=vec4(.015,.020,.015,.020),hi=vec4(.035,.055,.035,.055)+fw.xyxy;
+   vec4 edge=smoothstep(lo,hi,neighbour)*smoothstep(lo,hi,1.-neighbour);
+   vec2 gradient=(edge.xz*edge.yw-mortar)*pairSign*(.0013*fade);
+   n=bumpWithDerivatives(n,dFdx(vWorld),dFdy(vWorld),gradient);
+  }else if(dist<50.)n=bump(n,mortar*.0013*fade);
  }
  if(mat==27.){vec2 b=st/vec2(.255,.060);b.x+=mod(floor(b.y),2.)*.5;vec2 q=fract(b),fw=fwidth(b);vec2 aa=smoothstep(vec2(.010,.018),vec2(.024,.048)+fw,q)*smoothstep(vec2(.010,.018),vec2(.024,.048)+fw,1.-q);float mortar=aa.x*aa.y,fade=1.-smoothstep(.32,1.7,max(fw.x,fw.y));vec3 brick=base*(.97+.045*(hash(floor(b))-.5)*fade);base=mix(brick*1.10,brick,mix(1.,mortar,fade));rough=.91;if(dist<60.)n=bump(n,mortar*.0014*fade+noise(st*37.)*.00025);}
  if(mat==28.){rough=.10;metal=.08;base*=.88+.07*noise(st*.47);}
@@ -44973,7 +44995,7 @@ YY.REFERENCE_GALLERY={images:{},places:{}};
 ;
 /* src/scene-package46.js */
 YY.PICK_RANGE_CULL=globalThis.__PKU_RUNTIME_DATA["YY.PICK_RANGE_CULL"];delete globalThis.__PKU_RUNTIME_DATA["YY.PICK_RANGE_CULL"];
-YY.SCENE_PACKAGE46=globalThis.__PKU_RUNTIME_DATA["YY.SCENE_PACKAGE46"];YY.ReflectionProbe?.registerScene?.(YY.SCENE_PACKAGE46,"3255a5eb2f9ff1b8df564f37dae2fd5feddc5edefb318eaa36224abe01dbc722");delete globalThis.__PKU_RUNTIME_DATA["YY.SCENE_PACKAGE46"];
+YY.SCENE_PACKAGE46=globalThis.__PKU_RUNTIME_DATA["YY.SCENE_PACKAGE46"];YY.ReflectionProbe?.registerScene?.(YY.SCENE_PACKAGE46,"a1c3cfd2b417b71b9da2cff75294953ab3fdb77c3d27217c0e2387630958336d");delete globalThis.__PKU_RUNTIME_DATA["YY.SCENE_PACKAGE46"];
 delete globalThis.__PKU_RUNTIME_DATA;
 ;
 /* src/dining-west-facades.js */
@@ -54271,6 +54293,26 @@ function lowerGlass(){
  }
  return g;
 }
+// The 2025 reopening photograph resolves 北门 on the opaque balcony nose
+// above the north doors. The smaller line beneath the name is indistinct.
+function northDoorLetters(){
+ const strokes=[
+  [[3.2,.5],[4.2,.5],[4.2,9.4],[3.2,9.4],[3.2,7.7],[.7,8.9],[.2,8.0],[3.2,6.6],[3.2,4.0],[.4,4.0],[.4,3.1],[3.2,3.1]],
+  [[5.6,.5],[6.6,.5],[6.6,4.0],[9.0,2.1],[9.7,2.9],[6.6,5.2],[6.6,8.2],[6.8,8.5],[8.6,8.5],[8.8,8.2],[9.0,6.8],[9.9,7.2],[9.6,8.9],[9.1,9.4],[6.5,9.4],[5.8,9.0],[5.6,8.4]],
+  [[14.5,.6],[15.2,.2],[16.5,1.8],[15.7,2.4]],
+  [[14.1,2.6],[15.1,2.6],[15.1,9.7],[14.1,9.7]],
+  [[16.8,.9],[22.6,.9],[22.6,8.7],[22.3,9.4],[21.7,9.7],[20.1,9.7],[19.8,8.7],[21.3,8.7],[21.6,8.5],[21.6,1.9],[16.8,1.9]]
+ ];
+ const g=new G.Geometry();
+ for(const stroke of strokes){
+  const v=G.polygon(stroke).v;
+  for(let i=0;i<v.length;i+=24){
+   const p=j=>[-14.25-(v[j]-11.4)*.024,5.63-(v[j+2]-5)*.024,-42.575];
+   g.tri(p(i),p(i+8),p(i+16));
+  }
+ }
+ return g;
+}
 function emit(engine,cube=G.box()){
  const center=Y.CAMPUS.features.find(f=>f.properties.pickId===133).properties.centre;
  const root=M.transform([center[0],0,center[1]],[1,1,1],rotation);
@@ -54280,6 +54322,21 @@ function emit(engine,cube=G.box()){
  function box(key,x,y,z,w,h,d,color,material){
   draw(key,cube,color,material,M.transform([x,y,z],[w,h,d],0));
  }
+ // In the August welcome photo the brickwork continues down over the slab
+ // edge. Finish the existing solid bay, ending at the tower and stair notch.
+ // The August frontal photo resolves 22 courses of 3.1:1 stretchers.
+ // Metric brick UVs put the beginning of the first course at the west foot.
+ const fascia=new G.Geometry(),lo=[-16.45,5.12,-42.560],hi=[-16.45,6.10,-42.560];
+ const eastLo=[1.32,5.12,-42.560],eastHi=[1.32,6.10,-42.560],w=129*.24,h=22*.060;
+ fascia.tri(lo,hi,eastHi,[[0,0],[0,h],[w,h]]);
+ fascia.tri(lo,eastHi,eastLo,[[0,0],[w,h],[w,0]]);
+ draw('north-door-fascia',fascia,'#b8ac9d',31);
+ // The square downlight is fixed beneath the slab directly above the doors.
+ box('north-door-light',-14.25,5.055,-42.11,.17,.13,.19,'#454747',29);
+ const lettering=northDoorLetters();
+ frontQuad(lettering,[-14.31,4.988,-42.17],[-14.19,4.988,-42.17],
+  [-14.19,4.988,-42.05],[-14.31,4.988,-42.05],[0,-1,0]);
+ draw('north-door-lettering-and-lens',lettering,'#e4e0d6',24);
  const liftGeometry=lift();
  draw('escalator-combs',liftGeometry.combs,'#57616a',29);
  draw('escalator-handrails',liftGeometry.rubber,'#283033',29);
@@ -67386,6 +67443,7 @@ function paint(key,rows){
   if(key==='alumni-spring-nozzle')rows[i+19]=14;
   if(key==='new-sun-tablet-wing-glass'&&rows[i+20]===5)rows[i+19]=6;
   if(key==='new-sun-tablet-wing-brick'&&rows[i+20]===31)rows[i+19]=8;
+  if(key==='nongyuan133-focus-north-door-fascia'&&rows[i+20]===31&&rows[i+21]===133)rows[i+19]=9;
   if(key==='new-sun-tablet-wing-sill'&&rows[i+20]===62)rows[i+19]=7;
   const id=rows[i+21],mat=rows[i+20];if(id!==lastId){lastId=id;palette=finishes.get(id);factor=roof.get(id);}
   if(!palette&&(!factor||(!namedRoof&&mat!==25)))continue;
@@ -71337,13 +71395,7 @@ function near(x,z){return x>=-501&&x<=-415&&z>=200&&z<=273;}
 // Only a route on this mapped way can start on the upper storey. A fresh
 // free walk at the same X/Z keeps its ordinary street-level support.
 function enterDeck(walker,point,terrain){
- const floor=terrain?.walkFloor(...point,true);
- if(!Number.isFinite(floor))return false;
- const previous=walker.position,support=walker.supportPoint,height=walker.supportY;
- walker.position=walker.supportPoint=point;walker.supportY=floor;
- if(walker.allowed(point)&&walker.canStand(point,floor))return true;
- walker.position=previous;walker.supportPoint=support;walker.supportY=height;
- return false;
+ return walker.enterFloor(point,terrain?.walkFloor(...point,true));
 }
 function range(terrain){
  const {stations,s}=alignment(),w=stations[0],e=stations.at(-1);
@@ -72455,7 +72507,7 @@ const sportsEntryApron='043-road-entry-paving';
 const shaoyuanCourtApron='061-entrance-approach-paving';
 function isSurface(key){
  if(key===Y.LinhuCourt?.oldCourtKey)return true;
- if(key===Y.YingjieEntranceFront?.apronKey)return true;
+ if(key===Y.YingjieEntranceFront?.apronKey||key===Y.NongyuanNorthArrival?.pavingKey)return true;
  if(Y.JianEastGround?.handles(key))return true;
  if(key===sportsEntryApron||key===shaoyuanCourtApron)return true;
  if(Y.LiushuiSouthGround?.handles(key))return true;
@@ -73089,6 +73141,7 @@ function fitFootwayOverlaps(src){
 }
 function warp(key,g){
  if(!limits||!isSurface(key))return null;
+ if(key===Y.NongyuanNorthArrival?.pavingKey)return Y.NongyuanNorthArrival.paving(Y.CampusTerrain);
  if(key===Y.LinhuCourt?.oldCourtKey)return Y.LinhuCourt.basinStones(warp,clipAgainst);
  if(key==='sports36-apron'&&Y.WusiFieldEntry)return Y.WusiFieldEntry.courtApron(height,objectHeight);
  const entrySteps=Y.IslandEntrySteps?.graded(key,g,objectHeight);
@@ -73105,6 +73158,7 @@ function warp(key,g){
  }
  if(key===westPlateKey)return westPlateMesh();
  if(key.startsWith('route-')){
+  const north=Y.NongyuanNorthArrival?.guide(key,Y.CampusTerrain);if(north)return north;
   const guide=Y.BridgeGuides?.fit(key);if(guide)return guide;
   if(Y.XiaoyunPaths)g=Y.XiaoyunPaths.guide(key,g);
   g=Y.WalkNetwork?.footwayGuide?.(g)||Y.WalkNetwork?.hallGuide?.(g)||Y.WalkNetwork?.beigongGuide?.(g)||g;
@@ -73834,7 +73888,7 @@ Y.CanopyBranches={configure,appearance,wood,keyForm,metricBark,rootRings,collarC
 
 ;
 /* assets/runtime-v46/scene/relief-layout.js */
-YY.walkSupportFiles={"sha256":"89694c4babb7ceee0e47bacc088b377ed18f0300a7c175247398b9bed1b4765d","gzip":"walk-support-02f66498b00d6c71.json.gz","script":"walk-support-8aba106460a34b3d.js"};
+YY.walkSupportFiles={"sha256":"f256316294df50f043492d12cadc348ba40d0ff25778f51e7b69ac235c6d8afa","gzip":"walk-support-af49a25bf6794e84.json.gz","script":"walk-support-381a7b101b66519a.js"};
 /* Load the cooked, tile-indexed walking surfaces alongside the prepared scene.
    The classic script carries the same data on file origins and older browsers. */
 (function(Y){'use strict';
@@ -76635,9 +76689,8 @@ function createWalker(D,campus,options={}){
   const soil=terrain?.sculptedFloor?.(x,z);
   return soil==null?ground(x,z):Math.max(soil,(sampleHeight?.(x,z)||0)+.02);
  };
- // Nongyuan's north apron is one horizontal stone slab. Its front edge is
- // 0.28 m above the graded approach on the central line. Never select soil
- // below this stone; visitors at a higher lip can use the fitted west ramp.
+ // The north approach meets the middle of Nongyuan's level stone apron.
+ // At its exposed outer margins, keep feet on the slab above the soil.
  const nongyuanApron=(x,z)=>{
   if(x<156||x>187||z<443||z>449)return false;
   const dx=x-168.451,dz=z-458.596,u=-.998910*dx+.046681*dz,d=-.046681*dx-.998910*dz;
@@ -76747,6 +76800,132 @@ function plan(campus,start,end){
  return original;
 }
 Y.WalkNetwork={yannan53Porch,humanitiesDoors,xueyiLandings,academicDoors,academicEdgeOwner,createWalker,plan,walkingGraph,resourceRibbon,beigongGuide,hallGuide,footwayGuide,fitPavedWays};
+})(YY);
+
+;
+/* src/nongyuan-north-arrival.js */
+/* Public approach to Nongyuan's recessed north vestibule. The PKU reopening
+ * photographs show the entry below the gallery; its five treads and stone
+ * platform use the same fitted dimensions as the original facade builder. */
+(function(Y){
+'use strict';
+const owner=133,way='way/240825552',overlays=[9133,9134],angle=.0467;
+const c=Math.cos(angle),s=Math.sin(angle);
+const centre=Y.CAMPUS.features.find(f=>f.properties.pickId===owner).properties.centre;
+const northRoad=Y.CAMPUS.features.find(f=>f.properties.id===way);
+const road=northRoad.geometry.coordinates.slice(-2);
+const entry=Y.Districts37.nongNorthEntry,court=Y.Districts37.nongForecourt;
+function point(u,v){return [centre[0]+c*u+s*v,centre[1]-s*u+c*v];}
+const localV=([x,z])=>(x-centre[0])*s+(z-centre[1])*c;
+const localU=([x,z])=>(x-centre[0])*c-(z-centre[1])*s;
+const frac=(entry.x-localU(road[0]))/(localU(road[1])-localU(road[0]));
+const junction=road[0].map((a,i)=>a+frac*(road[1][i]-a));
+const stop=point(entry.x,entry.front-.55),gap=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+// Reopening and completion photographs show paving from the lane to the
+// bottom stone, with no separate kerb below the first tread. The 2025 and
+// 2026 aerials resolve the open frontage west of the crowns. Build only
+// this visible central strip and grade its margins into the existing yard.
+const pavingKey='site-walk-nongyuan133-north-forecourt',apron=court.front-3.65;
+const west=court.left,east=entry.x+9,edgeBlend=1.75;
+const roadSlope=(localV(road[1])-localV(road[0]))/(localU(road[1])-localU(road[0]));
+function roadEdge(u){
+ return localV(junction)+(u-entry.x)*roadSlope+northRoad.properties.width/2*Math.hypot(1,roadSlope);
+}
+function pavedHeight(u,v,t){
+ const edge=roadEdge(u),[x,z]=point(u,v),[rx,rz]=point(u,edge);
+ const ground=(x,z)=>t?.ground(x,z)||0,base=t?.objectHeight(owner,...centre)||0;
+ const f=Math.min(1,Math.max(0,(v-edge)/(apron-edge)));
+ const lane=ground(rx,rz)+.12,stone=base+court.base;
+ const grade=lane+(stone-lane)*f;
+ const across=Math.max(0,Math.min(1,(u-west)/edgeBlend,(east-u)/edgeBlend));
+ const margin=ground(x,z)+.025+(1-f)*.095;
+ return margin+across*(grade-margin);
+}
+function paving(t){
+ const g=new Y.Geo.Geometry(),columns=Math.ceil(east-west),rows=15;
+ function vertex(i,j){
+  const u=west+(east-west)*i/columns,edge=roadEdge(u),v=edge+(apron-edge)*j/rows;
+  const [x,z]=point(u,v);return [x,pavedHeight(u,v,t),z];
+ }
+ for(let i=0;i<columns;i++)for(let j=0;j<rows;j++)
+  g.quad(vertex(i,j),vertex(i,j+1),vertex(i+1,j+1),vertex(i+1,j));
+ return {v:Float32Array.from(g.v)};
+}
+function collectPaving(key,geometry,rows,Y,courtFloor){
+ if(key!==pavingKey)return;
+ // The normal site-walk collector indexes the same surface outside the
+ // building. Register it for the part of the court inside its footprint.
+ const v=geometry().v;
+ for(let i=0;i<rows.length;i+=28){
+  const m=rows.subarray(i,i+16);
+  for(let j=0;j<v.length;j+=24)
+   courtFloor(owner,[0,8,16].map(k=>Y.M.apply(m,[v[j+k],v[j+k+1],v[j+k+2],1]).slice(0,3)));
+ }
+}
+function routeEdge(graph){
+ return graph.edges.find(e=>e.source===way&&e.points.length===2&&
+  road.every(p=>e.points.some(q=>gap(p,q)<.01)));
+}
+function plan(campus,origin){
+ const graph=campus.network,edge=routeEdge(graph);
+ let best=null;
+ if(edge){
+  const flags=campus.walkAccess?.find(code=>(code>>>2)===edge.id)||0;
+  for(const [i,a] of road.entries()){
+   const id=gap(graph.nodes[edge.a].p,a)<.01?edge.a:edge.b;
+   if(flags&(id===edge.a?1:2))continue;
+   const route=Y.WalkNetwork.plan(campus,origin,a);
+   if(!route||route.mapOnly||route.nodeIds.at(-1)!==id)continue;
+   const length=route.length+gap(a,junction)+gap(junction,stop);
+   if(!best||length<best.length)best={...route,length,points:[...route.points,junction.slice(),stop.slice()],
+    arrivalOverlay:overlays[i],arrivalKind:'porch',arrivalRoad:edge.name,nongyuanApproachStart:route.length};
+  }
+ }
+ return best||Y.WalkNetwork.plan(campus,origin,road[0]);
+}
+// The elevated escalator landing shares the last metres of the vestibule's
+// plan projection. Select the first-floor stone below that deck.
+function floor(x,z,t){
+ return t?.courtFloor?.(owner,x,z,t.objectHeight(owner,...centre)+court.top+.15)??null;
+}
+function surfaces(i,t){
+ const g=new Y.Geo.Geometry(),datum=t?.objectHeight(owner,...centre)||0,ground=(x,z)=>t?.ground(x,z)||0;
+ // Form each strip with true cross-sections. At the five nosings the
+ // opposing horizontal triangles share XZ, but keep their separate levels.
+ function strip(a,b,width,elevation,spacing){
+  const len=gap(a,b),nx=-(b[1]-a[1])/len*width/2,nz=(b[0]-a[0])/len*width/2,n=Math.ceil(len/spacing);
+  function section(f){
+   const x=a[0]+(b[0]-a[0])*f,z=a[1]+(b[1]-a[1])*f;
+   return [-1,1].map(side=>{const px=x+side*nx,pz=z+side*nz;return [px,elevation(px,pz,f),pz];});
+  }
+  let prev=section(0);
+  for(let k=1;k<=n;k++){const next=section(k/n);g.quad(prev[0],prev[1],next[1],next[0]);prev=next;}
+ }
+ const apronFront=court.front-3.65,first=court.front-1.65;
+ const roadY=(x,z)=>ground(x,z)+.32;
+ // A mitred L would let the narrow entry strip cut a diagonal corner.
+ // End the wider road guide at the door axis; its outer lip covers the turn.
+ strip(road[i],junction,1.8,roadY,.65);
+ const start=localV(junction),edge=roadEdge(entry.x);
+ const crossingY=(x,z)=>ground(x,z)+.146+.174*Math.max(0,(edge-localV([x,z]))/(edge-start));
+ strip(junction,point(entry.x,edge),.60,crossingY,.30);
+ strip(point(entry.x,edge),point(entry.x,apronFront),.60,(x,z)=>pavedHeight(localU([x,z]),localV([x,z]),t)+.026,.30);
+ function stone(v0,v1,height){strip(point(entry.x,v0),point(entry.x,v1),.60,()=>datum+height+.026,20);}
+ stone(apronFront,first,court.base);
+ for(let j=0;j<5;j++)stone(first+j*.33,first+(j+1)*.33,court.base+(j+1)*(court.top-court.base)/5);
+ stone(court.front,entry.front-.55,court.top);
+ return g;
+}
+function guide(key,t){
+ const i=key==='route-'+overlays[0]?0:key==='route-'+overlays[1]?1:-1;
+ return i<0?null:{v:Float32Array.from(surfaces(i,t).v),detailWidth:0};
+}
+function emit(e,graph){
+ if(!routeEdge(graph))return;
+ e.add(pavingKey,paving(null),Y.M.identity(),'#92918c',[15,owner,0,0]);
+ for(let i=0;i<road.length;i++)e.add('route-'+overlays[i],surfaces(i,null),Y.M.identity(),'#3a9a7d',[17,950000+overlays[i],0,0]);
+}
+Y.NongyuanNorthArrival={plan,floor,guide,emit,pavingKey,paving,collectPaving};
 })(YY);
 
 ;
@@ -77004,6 +77183,7 @@ function emitClassroomRoads(engine,graph){
 }
 function emit(engine,graph,shaoyuanPaving){
  if(!graph)return;
+ Y.NongyuanNorthArrival?.emit(engine,graph);
  emitClassroomRoads(engine,graph);
  for(const [id,site] of sites){
   if(!site.along&&!site.path&&site.kind!=='garden')continue;
@@ -77455,13 +77635,27 @@ class FirstPerson {
   this.moving ||= moved;
   return moved;
  }
+ // Seed the requested storey before checking clearance at a stacked entrance.
+ // A rejected seek leaves the previous position and support intact.
+ enterFloor(point,floor){
+  if(!Number.isFinite(floor))return false;
+  const previous=this.position,support=this.supportPoint,height=this.supportY;
+  this.position=this.supportPoint=point;this.supportY=floor;
+  if(this.allowed(point)&&this.canStand(point,floor))return true;
+  this.position=previous;this.supportPoint=support;this.supportY=height;
+  return false;
+ }
  follow(route,d,seconds=0){
   if(!route||route.length<=0)return false;
   const p=Y.Network.sample(route.points,d),moved=distance(this.position,p.point);
-  // A seek or explicit return to the selected overpass knows the storey.
+  const vestibule=!seconds&&route.nongyuanApproachStart!=null&&d>=route.nongyuanApproachStart?
+   Y.NongyuanNorthArrival?.floor(...p.point,Y.CampusTerrain):null;
+  // A seek or explicit return to the selected route knows the storey.
   // Timed playback and manual motion continue from the reached support.
-  if(!seconds&&route.browseBridgeSpans?.some(([a,b,kind])=>kind==='overpass'&&d>=a&&d<=b)){
+  if(!seconds&&route.browseBridgeSpans?.some(([a,b,kind])=>kind==='overpass'&&d>=a-1e-8&&d<=b+1e-8)){
    if(!Y.ChangchunFootbridge.enterDeck(this,p.point,Y.CampusTerrain))return false;
+  }else if(vestibule!=null){
+   if(!this.enterFloor(p.point,vestibule))return false;
   }else if(this.blocked(p.point))return false;
   else if((seconds>0||moved<=.18)&&moved>1e-8&&this.stepFloor){
    // A running guide makes the same swept steps as free walking. Preserve
@@ -78514,7 +78708,7 @@ function browseBridgeSpans(graph,route,edgeIds){
    else if(court&&court.bridgeLeg(edge)>=0)spans.push([start,station,court.owner]);
    // The science forecourt and bell terrace have one walkable level. At a
    // clipped riser edge, sample the same side of the seam as the walker.
-   else if((edge.source==='way/993418137'||edge.source==='way/993418138'||edge.source==='way/240825571')&&Y.BridgeGuides?.has(edgeIds[i]))spans.push([start,station,'entrance']);
+   else if((edge.source==='way/993418137'||edge.source==='way/993418138'||edge.source==='way/240825571'||edge.source==='way/1157605791')&&Y.BridgeGuides?.has(edgeIds[i]))spans.push([start,station,'entrance']);
    else if(Y.BridgeGuides?.floor&&Y.BridgeGuides.has(edgeIds[i]))spans.push([start,station,'guide',edgeIds[i]]);
    else if(edge.source==='way/1100821748'||shoreFloorBridges.has(bridgeAtShoreApproach.get(edge.source)))spans.push([start,station,'shore']);
    else spans.push([start,station]);
@@ -78525,7 +78719,13 @@ function browseBridgeSpans(graph,route,edgeIds){
 function browseRouteFloor(route,d,[x,z]){
  const terrain=Y.CampusTerrain;
  const ground=(Y.Landscape42?.elevation(x,z)||0)+(terrain?.height(x,z)||0);
- const span=route.browseBridgeSpans?.find(([a,b])=>d>=a&&d<=b);
+ if(route.nongyuanApproachStart!=null&&d>=route.nongyuanApproachStart){
+  const floor=Y.NongyuanNorthArrival.floor(x,z,terrain);
+  return floor??(walker ||= makeWalker()).surface(x,z);
+ }
+ // Edge lengths and accumulated route stations can round to opposite sides
+ // of the same end vertex. Keep that vertex on its mapped storey.
+ const span=route.browseBridgeSpans?.find(([a,b])=>d>=a-1e-8&&d<=b+1e-8);
  if(span?.[2]==='guide'){
   const floor=Y.BridgeGuides.floor(span[3],x,z);
   if(floor!=null)return floor;
@@ -78550,6 +78750,13 @@ function browseRouteFloor(route,d,[x,z]){
   // beyond the last deck triangle. Match the walker's road surface there.
   return Number.isFinite(floor)?floor:ground+.12;
  }
+ // A grade-level itinerary runs on the finished road or plaza skin. Bound
+ // the floor search to one walking step above the terrain so a roof or an
+ // upper passage at the same map position cannot lift the preview camera.
+ if(!route.mapOnly&&terrain?.ready){
+  const support=(walker ||= makeWalker()).surface(x,z,ground+.26);
+  if(Number.isFinite(support)&&support>=ground-.26)return support;
+ }
  return ground;
 }
 function planRoute(){
@@ -78572,7 +78779,8 @@ function planRoute(){
  const yannanPorch=to.properties.pickId===263&&Y.WalkNetwork.yannan53Porch?.route.at(-1);
  const target=to.properties.routeApproach||yannanPorch||diningLanding(to.properties.pickId)||dining?.p||weixiuEnd||gym||forecourt||bridgeHead||teachingEntry||Y.CijiGate?.visitorStop(to.properties.pickId)||point(to);
  const arrivalId=to.properties.pickId;
- route=Y.CampusArrivals?.has(arrivalId)?Y.CampusArrivals.plan(campus,origin,arrivalId):
+ route=arrivalId===133&&Y.NongyuanNorthArrival?Y.NongyuanNorthArrival.plan(campus,origin):
+  Y.CampusArrivals?.has(arrivalId)?Y.CampusArrivals.plan(campus,origin,arrivalId):
   to.properties.classroomDoors&&to.properties.routeApproach&&Y.CampusArrivals?.planClassroom?
   Y.CampusArrivals.planClassroom(campus,origin,target,arrivalId):Y.WalkNetwork.plan(campus,origin,target);
  routePlaying=false;routeDistance=0;
@@ -78592,14 +78800,16 @@ function planRoute(){
   const crossesPlaza=Y.QiuPlazaRoutes&&[...state.routeEdges].some(id=>campus.network.edges[id].source===Y.QiuPlazaRoutes.source);
   if(Number.isInteger(route.arrivalOverlay))state.routeEdges.add(route.arrivalOverlay);
   const road=from.properties.pairedBridge===to.properties.pickId?'沿桥面与岛上园路':crossesPlaza?'沿道路与广场铺面':'沿公开道路';
+  const trackEntry=arrivalId===248&&bySource.get('way/1157605791')?.geometry.coordinates.at(-1);
   const classroomLanding=to.properties.classroomDoors?.[0]?.landingName;
-  const arrival=arrivalId===125&&route.arrivalKind==='porch'?'终点在东门廊南侧坡脚。':arrivalId===106&&route.arrivalKind==='porch'?'终点在博物馆南阶前的石铺地。':route.arrivalKind==='garden'?'终点在竹径尽头、石盆旁的阶前。':route.arrivalKind==='porch'?'终点在门廊前。':
+  const arrival=arrivalId===133&&route.nongyuanApproachStart!=null?'终点在农园一楼北门前。':arrivalId===125&&route.arrivalKind==='porch'?'终点在东门廊南侧坡脚。':arrivalId===106&&route.arrivalKind==='porch'?'终点在博物馆南阶前的石铺地。':route.arrivalKind==='garden'?'终点在竹径尽头、石盆旁的阶前。':route.arrivalKind==='porch'?'终点在门廊前。':
    route.arrivalKind==='gate'?'终点在院门外。':
    route.arrivalKind==='junction'?`终点在${route.arrivalRoad}通往院门的路口。`:
    route.arrivalKind==='road'?`终点在${route.arrivalRoad}，距地点中心约 ${centreGap} 米。`:
    arrivalId===847&&gap<1?'终点在治贝子园西门外的邱德拔路上。':
    arrivalId===1108&&gap<1?'终点在慈济寺山门护栏外。':arrivalId===1105&&gap<1?'终点在斯诺墓碑前的铺地上。':
    gym&&gymLanding&&gap<1?'终点在体育馆北侧四十级台阶上方、玻璃门前的平台。':
+   trackEntry&&Math.hypot(end[0]-trackEntry[0],end[1]-trackEntry[1])<.1?'终点在五四体育场西北门内的跑道外缘。':
    teachingEntry&&gap<1?'终点在二教庭院侧入口的桥面上。':
    arrivalId===1347&&gap<1?`终点在东岸园路北端，距长屋中心约 ${centreGap} 米。`:
    weixiuEnd&&gap<1?'终点在'+to.properties.label+'外侧的园路上。':
