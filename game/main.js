@@ -23,7 +23,7 @@ function menu(){
   if(dialog.open){dialog.close();wake();scene.focus({preventScroll:true});}else{resetInput();cancelAnimationFrame(frame);frame=0;dialog.showModal();showMap(true);$('pause-district').textContent=lastDistrict;$('pause-time').textContent=$('status').querySelector('time').textContent+'　/　自由探索';$('resume').focus();}
 }
 function syncHud(force=false){
-  const now=performance.now();if(!force&&now-lastHud<110)return;lastHud=now;
+  const now=performance.now();if(!force&&document.body.dataset.mode===sim.mode&&now-lastHud<110)return;lastHud=now;
   const v=sim.vehicle,mode=sim.mode,[x,z]=sim.position;
   document.body.dataset.mode=mode;
   $('mode-label').textContent=mode==='foot'?'':mode==='bike'?'公路自行车':'轻型螺旋桨飞机';
@@ -34,7 +34,8 @@ function syncHud(force=false){
   const clock=Math.floor(state.hour*60)%1440;$('status').querySelector('time').textContent=String(Math.floor(clock/60)).padStart(2,'0')+':'+String(clock%60).padStart(2,'0');
   const near=!v&&sim.nearVehicle(),touch=matchMedia('(pointer:coarse)').matches;
   const use=touch?'交互':'F';
-  const prompt=sim.time<sim.noticeUntil?sim.notice:near?use+'　'+(near.type==='bike'?'骑自行车':'登上云雀'):now<nextGreeting?(touch?'方向键移动 · 拖动画面环顾':'WASD 移动　·　拖动环顾　·　Esc 地图'):mode==='plane'&&v.speed<17&&!v.airborne?(touch?'▲ 加速　·　升 起飞':'W 加速　·　R 拉升起飞'):'';
+  const guidance=mode==='bike'?(touch?'▲ 蹬踏 · ▼ 刹车':'W 蹬踏 · A / D 转向 · S 刹车'):mode==='plane'?(touch?'▲ 加速 · 升降键控制高度':'W 加油 · R 拉升 · C 下降'):(touch?'方向键移动 · 拖动画面环顾':'WASD 移动 · 拖动环顾 · Esc 地图');
+  const prompt=sim.time<sim.noticeUntil?sim.notice:near?use+'　'+(near.type==='bike'?'骑自行车':'登上云雀'):now<nextGreeting?guidance:mode==='plane'&&v.speed<17&&!v.airborne?(touch?'▲ 加速　·　升 起飞':'W 加速　·　R 拉升起飞'):'';
   if($('prompt').dataset.message!==prompt){
     const el=$('prompt');el.replaceChildren();el.dataset.message=prompt;
     const split=prompt.indexOf('　');
