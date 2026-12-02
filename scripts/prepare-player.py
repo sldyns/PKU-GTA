@@ -9,9 +9,12 @@ import sys
 from student_kit import add_daypack
 
 src = Path(sys.argv[1]).read_bytes()
-actors = {'88b282a080bc1d35d17f9b428afdd14404abda84e0f651424db4fa7e1dbb6ce5':'visitor',
+actors = {'8f4a07abd526c5bbd06ecedeea939ef493d513deeb49861d26b59a6ab5ae4e36':'classmate',
+          '88b282a080bc1d35d17f9b428afdd14404abda84e0f651424db4fa7e1dbb6ce5':'visitor',
          '7246b4e2c7d1579fce6b53f223d133109a98c0243fda619a983f069460ecfe53':'student'}
 actor = actors[hashlib.sha256(src).hexdigest()]
+if sys.argv[2:] == ['--athlete'] and actor == 'student':
+    actor = 'athlete'
 length, = struct.unpack_from('<I', src, 12)
 doc = json.loads(src[20:20 + length])
 binary = src[28 + length:]
@@ -90,6 +93,8 @@ def take(key, idx):
             p['material'] = take('materials',p['material'])
     return result
 outfit = {'Body', 'Hair', 'Skin_shirt', 'Top_shirt', 'Trousers', 'Shoes'} if actor == 'student' else {'Body', 'Hair', 'Skin_original', 'Outfit_original'}
+if actor in {'athlete','classmate'}:
+    outfit = {'Body', 'Hair', 'Top_tee', 'Skin_tee', 'Trousers', 'Shoes'}
 for node in out['nodes']:
     if 'mesh' in node:
         if node['name'] in outfit:

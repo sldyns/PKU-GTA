@@ -125,8 +125,9 @@ async function boot(){
     const failure=layers.find(l=>l.status==='rejected');
     if(version!==generation||failure){for(const l of layers)if(l.status==='fulfilled')l.value.dispose();if(failure)throw failure.reason;return;}
     [vehicles,city,next.gameScenery]=layers.map(l=>l.value);
-    const actors=next.people=Y.Pedestrians46.create(next,campus,state),original=actors.draw.bind(actors);
-    actors.draw=(vp,eye,pass)=>{next.gameScenery.batches?.draw(vp,eye,pass);original(vp,eye,pass);city.draw(vp,eye,pass);vehicles.draw(vp,eye,sim,pass);};
+    const actors=next.people=Y.Pedestrians46.create(next,campus,state);
+    vehicles.crowd.attach(actors);
+    actors.draw=(vp,eye,pass)=>{next.gameScenery.batches?.draw(vp,eye,pass);actors.matches?.draw(vp,eye,pass);city.draw(vp,eye,pass);vehicles.draw(vp,eye,sim,pass);};
     ready=true;last=null;lastDistrict='';readyTime=performance.now();nextGreeting=readyTime+9000;
     document.body.dataset.ready='true';$('loading').hidden=true;$('hud').hidden=false;syncHud(true);scene.focus({preventScroll:true});
     cancelAnimationFrame(frame);frame=requestAnimationFrame(tick);

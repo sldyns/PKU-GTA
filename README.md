@@ -46,9 +46,9 @@ npm test
 
 校外远景使用固定版本 OpenFreeMap / OpenMapTiles 的 OSM 街廓。原始 25 块矢量数据与生成的几何都收在 `art/surroundings/`，用于空中视野的地平线过渡。建筑高度优先采用瓦片属性，缺少高度时使用示意体量。地面和飞行仍使用 PKU-3D 的活动边界。安装开发依赖后可运行 `node scripts/surroundings.mjs` 从随仓库的瓦片重建。
 
-人物使用带纹理、法线、粗糙度和骨骼的 Rocketbox 角色。步行与奔跑使用不同的动作捕捉素材，骑行用同一套骨骼对齐车把和踏板。公路车和直升机各有三档模型，按投影尺寸切换。默认保留校园高画质的分辨率、抗锯齿、阴影和贴图。近景使用原网格，远处的建筑合并绘制，适用的网格按投影误差切换中景和远景索引，走近后恢复原几何。游戏用校园的不透明表面剔除完全遮挡的物体，在湖岸步行时保存倒影的颜色和深度，每一帧按当前镜头重新投影。暂停菜单的「操作」页可在「游戏优化」与 PKU-3D 的「校园原版远景」之间切换，设置会保存在当前浏览器。两种模式都保留近景模型、阴影和反射。车辆与角色参与校园深度测试、受光和反射。GPU 帧队列仍由 PKU-3D 控制。
+人物使用带纹理、法线、粗糙度和骨骼的 Rocketbox 角色。未名湖和校园步道上的男女行人沿 PKU-3D 路线行走，步幅随实际行进距离推进。五四操场的球员与裁判使用比赛模拟给出的脚步、手位和跳跃高度。队服保留队色和背号，人物按屏幕尺寸选择三档网格，镜头与湖面倒影均绘制同一批人。步行与奔跑使用不同的动作捕捉素材，骑行用同一套骨骼对齐车把和踏板。公路车和直升机各有三档模型，按投影尺寸切换。默认保留校园高画质的分辨率、抗锯齿、阴影和贴图。近景使用原网格，远处的建筑合并绘制，适用的网格按投影误差切换中景和远景索引，走近后恢复原几何。游戏用校园的不透明表面剔除完全遮挡的物体，在湖岸步行时保存倒影的颜色和深度，每一帧按当前镜头重新投影。暂停菜单的「操作」页可在「游戏优化」与 PKU-3D 的「校园原版远景」之间切换，设置会保存在当前浏览器。两种模式都保留近景模型、阴影和反射。车辆与角色参与校园深度测试、受光和反射。GPU 帧队列仍由 PKU-3D 控制。
 
-`game/` 包含游戏源码和随站分发的运行库，`art/` 包含可直接使用的美术素材、模型和许可证。重新打包 JS 依赖可运行 `npm ci && node scripts/vendor.mjs`。角色提取脚本接受固定版本 Avatar Studio 的 ethan_casual.glb 或 kenji_formal.glb，组装角色网格、脸部贴图和服装。独立的奔跑动作可用 `node scripts/sprint.mjs` 从随仓库提供的 Microsoft Rocketbox FBX 重建。使用 `node scripts/ec135.mjs` 可从随库收录的 FlightGear EC135 模型和涂装重建三档直升机。模型使用独立的 GPL 许可证。使用 `node scripts/flight-models.mjs` 可重建原创降落伞。完整素材来源见 [署名](CREDITS.html) 及[校园数据许可](campus/DATA_LICENSE.md)。
+`game/` 包含游戏源码和随站分发的运行库，`art/` 包含可直接使用的美术素材、模型和许可证。重新打包 JS 依赖可运行 `npm ci && node scripts/vendor.mjs`。角色提取脚本接受固定版本 Avatar Studio 的 ethan_casual.glb 或 kenji_formal.glb，组装角色网格、脸部贴图和服装。独立的奔跑动作可用 `node scripts/sprint.mjs` 从随仓库提供的 Microsoft Rocketbox FBX 重建。使用 `node scripts/ec135.mjs` 可从随库收录的 FlightGear EC135 模型和涂装重建三档直升机。模型使用独立的 GPL 许可证。使用 `node scripts/flight-models.mjs` 可重建原创降落伞。访客网格的远景索引可用 `node scripts/crowd-lod.mjs` 重建。完整素材来源见 [署名](CREDITS.html) 及[校园数据许可](campus/DATA_LICENSE.md)。
 
 ## 独立 GitHub Pages
 

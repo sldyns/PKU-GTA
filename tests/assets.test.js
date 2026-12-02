@@ -41,3 +41,20 @@ test('EC135 textures are available offline at every level of detail',()=>{
     assert.ok(asset.images.some(i=>i.uri.endsWith('air_zermatt.png')));
   }
 });
+
+test('each campus crowd skin has two valid reduced index streams and a matching skeleton',()=>{
+  const bytes=readFileSync(new URL('../art/actors/crowd-lod.bin',import.meta.url));
+  const start=4+bytes.readUInt32LE(0),records=JSON.parse(bytes.toString('utf8',4,start));
+  for(const name of ['visitor','classmate','athlete']){
+    const asset=gltf(name);assert.equal(asset.skins[0].joints.length,80);
+    assert.ok(asset.animations.some(c=>c.name==='Walk'));
+    for(const node of asset.nodes.filter(n=>n.mesh!==undefined)){
+      const p=asset.meshes[node.mesh].primitives[0],verts=asset.accessors[p.attributes.POSITION].count;
+      let previous=asset.accessors[p.indices].count;
+      for(const [offset,count] of records[name][node.name]){
+        assert.ok(count>0&&count%3===0&&count<=previous);previous=count;
+        for(let i=0;i<count;i++)assert.ok(bytes.readUInt16LE(start+offset+2*i)<verts);
+      }
+    }
+  }
+});

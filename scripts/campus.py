@@ -30,6 +30,21 @@ def libraries(bundle):
     if runtime.count(near) != 1:
         raise ValueError("Review campus projection before using game flight cameras.")
     runtime = runtime.replace(near, "this.aspect,Math.max(camera.depthNear||0,M.clamp(range*.012,.15,18)),")
+    # Keep the competition's measured hand/foot targets. The game supplies the
+    # skinned people, while balls, nets, goals and scoreboard logic stay upstream.
+    sports_hooks = {
+        "// Torso, kit and number.": "if(!this.gameCrowd){ // Torso, kit and number.",
+        "// Legs.\n  const kickT=": "} // Legs.\n  const kickT=",
+        "this.segment('limb',p,hip,kn,": "if(!this.gameCrowd){this.segment('limb',p,hip,kn,",
+        "// Arms: running swing": "} // Arms: running swing",
+        "const tank=p.tank;if(!tank)": "if(this.gameCrowd)continue;const tank=p.tank;if(!tank)",
+    }
+    supports_pose_hook = all(runtime.count(key) == 1 for key in sports_hooks)
+    if supports_pose_hook:
+        for key, replacement in sports_hooks.items():
+            runtime = runtime.replace(key, replacement)
+        runtime = runtime.replace("const m=new Matches(e,c,s);attach(w,m);",
+                                  "const m=new Matches(e,c,s);m.supportsGameCrowd=true;attach(w,m);")
     anchor = "const optical=(b.resource?.opticalCrowns"
     if runtime.count(anchor) == 1:
         runtime = runtime.replace(anchor, "const optical=this.gameScenery?.select(b,context,result.count,stream)||" + anchor.split("=", 1)[1])

@@ -1,5 +1,5 @@
 import {GLTFLoader,KTX2Loader,MeshoptDecoder,Matrix4,Quaternion,Vector3,Euler} from './vendor/actors.js';
-import {visitorPaths,nearbyVisitor} from './visitors.js';
+import {Crowd} from './crowd.js';
 import {AircraftShadow} from './aircraft-shadow.js';
 import {PlayerPose} from './poses.js';
 const base=new URL('../art/actors/',import.meta.url);
@@ -75,11 +75,11 @@ export class Actors{
     ktx.workerConfig={};
     try{
       const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx);
-      const names=['student','bike0','bike1','bike2','heli0','heli1','heli2','canopy','visitor'];
-      const [models,run]=await Promise.all([Promise.all(names.map(n=>loader.loadAsync(new URL(n+'.glb',base).href))),fetch(new URL('run.json',base)).then(r=>{if(!r.ok)throw Error('跑步动作载入失败');return r.json();})]);
+      const names=['student','bike0','bike1','bike2','heli0','heli1','heli2','canopy','visitor','classmate','athlete'];
+      const [models,run,crowdIndices]=await Promise.all([Promise.all(names.map(n=>loader.loadAsync(new URL(n+'.glb',base).href))),fetch(new URL('run.json',base)).then(r=>{if(!r.ok)throw Error('跑步动作载入失败');return r.json();}),fetch(new URL('crowd-lod.bin',base)).then(r=>{if(!r.ok)throw Error('行人远景模型载入失败');return r.arrayBuffer();})]);
       models[0].animations.push(models[0].animations[0].constructor.parse(run));
       for(let i=0;i<names.length;i++)a.addModel(names[i],models[i]);
-      a.player=new PlayerPose(models[0]);a.visitor=new PlayerPose(models.at(-1));a.loaded=true;return a;
+      a.player=new PlayerPose(models[0]);a.crowd=new Crowd(a,Object.fromEntries(['visitor','classmate','athlete'].map(n=>[n,models[names.indexOf(n)]])),crowdIndices);a.loaded=true;return a;
     }catch(e){a.dispose();throw e;}finally{ktx.dispose();}
   }
   constructor(engine){
@@ -88,7 +88,7 @@ export class Actors{
     this.models={};this.textures=new Map();this.resources=[];this.lastTime=-1;this.placement=new Matrix4();this.combined=new Matrix4();this.p=new Vector3();this.q=new Quaternion();this.euler=new Euler();this.scale=new Vector3(1,1,1);
     const makePalette=()=>{const palette=g.createTexture();g.bindTexture(g.TEXTURE_2D,palette);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
     g.texImage2D(g.TEXTURE_2D,0,g.RGBA32F,4,80,0,g.RGBA,g.FLOAT,null);return palette;};
-    this.palette=makePalette();this.visitorPalette=makePalette();
+    this.palette=makePalette();
     this.white=this.texture(null,false);this.whiteColor=this.texture(null,true);
     this.aircraftShadow=new AircraftShadow(g);this.counts={};this.lod={bike:0,heli:0};
   }
@@ -110,15 +110,15 @@ export class Actors{
     asset.scene.traverse(o=>{
       parts[o.name]=o;if(!o.isMesh)return;
       const g=o.geometry,count=g.getAttribute('position').count,vao=gl.createVertexArray();gl.bindVertexArray(vao);
-      this.resources.push({vao,buffers:[]});const res=this.resources.at(-1);
+      const attributes=[];this.resources.push({vao,buffers:[]});const res=this.resources.at(-1);
       for(const [i,[label,size]] of [['position',3],['normal',3],['uv',2],['skinIndex',4],['skinWeight',4]].entries()){
         if(!g.hasAttribute(label))continue;
-        const buf=gl.createBuffer();res.buffers.push(buf);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,attribute(g,label,size,count),gl.STATIC_DRAW);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,0,0);
+        const buf=gl.createBuffer();attributes[i]=buf;res.buffers.push(buf);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,attribute(g,label,size,count),gl.STATIC_DRAW);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,0,0);
       }
       const idx=g.index,eb=gl.createBuffer();res.buffers.push(eb);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,eb);
       const indices=idx?idx.array:Uint32Array.from({length:count},(_,i)=>i);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
-      const m=o.material;list.push({o,vao,n:indices.length,type:indices.BYTES_PER_ELEMENT===4?gl.UNSIGNED_INT:indices.BYTES_PER_ELEMENT===2?gl.UNSIGNED_SHORT:gl.UNSIGNED_BYTE,
+      const m=o.material;list.push({o,vao,attributes,indices:eb,n:indices.length,type:indices.BYTES_PER_ELEMENT===4?gl.UNSIGNED_INT:indices.BYTES_PER_ELEMENT===2?gl.UNSIGNED_SHORT:gl.UNSIGNED_BYTE,
         tex:this.texture(m.map,true),normal:this.texture(m.normalMap,false),rough:this.texture(m.roughnessMap,false),m,garment:name==='student'?({Top_shirt:1,Trousers:2,Shoes:3,m008_head:4}[m.name]||0):m.name==='rotors/Rotorblade.png'?5:0,hair:o.name==='Hair',glass:m.transparent&&o.name!=='Hair'});
     });
     gl.bindVertexArray(null);asset.scene.updateMatrixWorld(true);
@@ -170,7 +170,7 @@ export class Actors{
       g.uniformMatrix4fv(u.model,false,this.combined.multiplyMatrices(this.placement,o.matrixWorld).elements);
       g.uniformMatrix4fv(u.partMatrix,false,o.matrixWorld.elements);
       g.uniform1i(u.garment,part.garment);g.uniform1i(u.skin,Number(!!o.isSkinnedMesh));
-      if(o.isSkinnedMesh){g.activeTexture(g.TEXTURE4);g.bindTexture(g.TEXTURE_2D,model===this.models.visitor?this.visitorPalette:this.palette);}
+      if(o.isSkinnedMesh){g.activeTexture(g.TEXTURE4);g.bindTexture(g.TEXTURE_2D,this.palette);}
       if(o.isSkinnedMesh){g.uniformMatrix4fv(u.bindMatrix,false,o.bindMatrix.elements);g.uniformMatrix4fv(u.bindInverse,false,o.bindMatrixInverse.elements);}
       g.uniform3f(u.tint,m.color.r,m.color.g,m.color.b);g.uniform1i(u.cutout,Number(part.hair||m.alphaTest>0));g.uniform1i(u.hasNormal,Number(!!m.normalMap));
       g.uniform1f(u.roughness,m.roughness);g.uniform1f(u.metalness,m.metalness);g.uniform1f(u.opacity,m.opacity);
@@ -183,15 +183,7 @@ export class Actors{
   draw(vp,eye,sim,pass){
     const g=this.gl,e=this.engine,u=this.u;this.update(sim);
     const active=[];
-    this.paths??=visitorPaths(sim.walker);
-    const person=nearbyVisitor(this.paths,sim,eye);
-    if(person){
-      if(this.visitorTime!==sim.time){const dt=Math.min(.16,sim.time-(this.visitorTime??sim.time));this.visitorTime=sim.time;
-        this.visitor.update({mode:'foot',walker:{travel:person.travel}},dt);
-        const sk=this.models.visitor.list[0].o.skeleton;sk.update();g.activeTexture(g.TEXTURE4);g.bindTexture(g.TEXTURE_2D,this.visitorPalette);
-        g.texSubImage2D(g.TEXTURE_2D,0,0,0,4,sk.bones.length,g.RGBA,g.FLOAT,sk.boneMatrices);}
-      active.push({m:this.models.visitor,...person,pitch:0,bank:0,ground:true});
-    }
+    this.crowd.draw(vp,eye,sim,pass);
     for(const v of [sim.bike,sim.heli]){
       if(Math.hypot(v.x-eye[0],v.z-eye[2])>(v.type==='bike'?300:1900))continue;
       const m=this.choose(v,eye);this.poseVehicle(m,v);active.push({m,x:v.x,y:v.y,z:v.z,yaw:v.yaw,pitch:v.pitch,bank:v.bank,heli:v.type==='heli',ground:v.type==='bike'});
@@ -224,5 +216,5 @@ export class Actors{
     for(const v of visible)if(v.m.hasGlass){this.place(v.x,v.y,v.z,v.yaw,v.pitch,v.bank,v.opening);this.paint(v.m,false,true);}
     g.bindVertexArray(null);g.activeTexture(g.TEXTURE0);if(cull)g.enable(g.CULL_FACE);
   }
-  dispose(){const g=this.gl;this.aircraftShadow.dispose();for(const r of this.resources){g.deleteVertexArray(r.vao);for(const b of r.buffers)g.deleteBuffer(b);}for(const t of this.textures.values())g.deleteTexture(t);g.deleteTexture(this.palette);g.deleteTexture(this.visitorPalette);g.deleteProgram(this.program);}
+  dispose(){const g=this.gl;this.crowd?.dispose();this.aircraftShadow.dispose();for(const r of this.resources){g.deleteVertexArray(r.vao);for(const b of r.buffers)g.deleteBuffer(b);}for(const t of this.textures.values())g.deleteTexture(t);g.deleteTexture(this.palette);g.deleteProgram(this.program);}
 }
