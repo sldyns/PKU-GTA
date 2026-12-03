@@ -2,7 +2,7 @@
 export const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 export const PLACES = {
-  gate: {x:-478, z:-150.5, yaw:1.87, label:'西校门'},
+  gate: {x:-459.5, z:-145.65, yaw:1.57, label:'西校门'},
   lake: {x:-102, z:-76, yaw:.42, label:'未名湖'},
   'lake-path': {x:-89.6, z:-70.9, yaw:-1.23, label:'未名湖南步道'},
   'boya-shore': {x:79, z:-71, yaw:5.67, label:'博雅塔湖岸'},
@@ -24,8 +24,8 @@ export class Simulation {
     const p=PLACES['east-lawn'];
     this.heli=makeVehicle('heli',p,walker.surface(p.x,p.z));
     const [x,z]=walker.position;
-    const choices=[[1.30,1.88],[1.6,1.2],[-1,-1],[1.2,-1.4]];
-    const [dx,dz]=choices.find(([a,b])=>walker.allowed([x+a,z+b])&&!walker.crosses([x,z],[x+a,z+b]))||[0,0];
+    const choices=[[1.30,0],[1.30,1.88],[1.6,1.2],[-1,-1],[1.2,-1.4]];
+    const [dx,dz]=choices.find(([a,b])=>walker.clear([x+a,z+b],.43)&&!walker.crosses([x,z],[x+a,z+b]))||[0,0];
     this.bike=makeVehicle('bike',{x:x+dx,z:z+dz,yaw:PLACES.gate.yaw},walker.surface(x+dx,z+dz));
   }
   get vehicle(){return this.mode==='bike'?this.bike:this.mode==='heli'?this.heli:null;}

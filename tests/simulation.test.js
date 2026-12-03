@@ -101,7 +101,7 @@ test('bike sprint increases acceleration and top speed, consumes stamina and rel
   const peak=fast.bike.speed;advance(fast,.5);assert.ok(fast.bike.speed<peak);assert.equal(fast.bike.sprinting,false);
 });
 test('jump has a single apex, sustains a running takeoff, and lands on the reached support',()=>{
-  const s=world();s.walker.supportHeight=()=>s.position[0]>-475?.18:0;
+  const s=world();s.walker.supportHeight=()=>s.position[0]>PLACES.gate.x+3?.18:0;
   advance(s,.05,{forward:1,run:true});s.startJump();const x=s.position[0];advance(s,.23,{forward:1,run:true});
   const j=s.jump;s.startJump();s.interact();assert.equal(s.jump,j);assert.equal(s.boarding,null);
   advance(s,.13);assert.ok(s.jumpHeight>.68);advance(s,.55);assert.equal(s.jump,null);assert.ok(s.position[0]-x>4);
