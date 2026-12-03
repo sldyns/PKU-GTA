@@ -92,21 +92,6 @@ export class GameMirror{
     }
     this.capture=current;this.stamp=stamp;this.lastCaptureTime=now;this.hiddenAtCapture=hidden;return true;
   }
-  primeLake(visible){
-    const e=this.e,water=visible.reflectionSources?.drawItems;
-    if(!water?.length||e.state.explode||e.state.isolate||e.state.distantDetail||e.camera.eye[1]-e.waterLevel>=22)return;
-    // The surveyed lake is an opaque, static horizontal surface. Depth from
-    // its actual mesh allows the GPU to skip shading submerged geometry.
-    const lake=water.find(item=>item.b.waterMaterial&&item.b.uniformId===e.shoreId&&
-      item.b.count===1&&item.record.count===1&&!item.ranges&&!item.pageRange208&&
-      !item.combinedBuckets&&!item.b.animated&&item.b.data[22]===0);
-    if(!lake)return;
-    const g=this.gl;
-    g.useProgram(this.program.p);e.uniform(this.program,'vp',e.vp);
-    e.uniform(this.program,'depthBias',.000002);
-    g.colorMask(false,false,false,false);
-    try{this.drawWater(lake);}finally{g.colorMask(true,true,true,true);g.bindVertexArray(null);}
-  }
   drawWater({b,record}){
     const e=this.e,g=this.gl,r=b.resource;
     e.instanceVAO(b,0,e.instanceStreams.get(0),record.offset,record.count,true);

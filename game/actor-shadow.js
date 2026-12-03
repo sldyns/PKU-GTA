@@ -1,0 +1,106 @@
+// Each caster contributes one coverage value, even where its mesh overlaps
+// after projection. The receiver follows the walking surface near the player.
+import {Matrix4} from './vendor/actors.js';
+const size=256, cells=4, width=cells+1;
+const vertex=`#version 300 es
+uniform mat4 vp;uniform vec2 center;uniform float radius,elevations[${width*width}];
+out vec2 uv;
+void main(){
+ const ivec2 corners[6]=ivec2[6](ivec2(0,0),ivec2(1,0),ivec2(0,1),ivec2(0,1),ivec2(1,0),ivec2(1,1));
+ int cell=gl_VertexID/6;
+ ivec2 point=ivec2(cell%${cells},cell/${cells})+corners[gl_VertexID%6];
+ uv=vec2(point)/${cells}.;
+ vec2 xz=center+(uv*2.-1.)*radius;
+ gl_Position=vp*vec4(xz.x,elevations[point.y*${width}+point.x],xz.y,1.);
+}`;
+const fragment=`#version 300 es
+precision highp float;uniform sampler2D mask;uniform float spread,strength;in vec2 uv;out vec4 color;
+void main(){
+ float a=0.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+   a+=texture(mask,uv+vec2(x,y)*spread).a*float((2-abs(x))*(2-abs(y)));
+ }
+ color=vec4(.014,.018,.017,a*strength/16.);
+}`;
+export class ActorShadow{
+  constructor(g){
+    this.g=g;this.mat=new Matrix4();this.program=g.createProgram();
+    for(const [type,src] of [[g.VERTEX_SHADER,vertex],[g.FRAGMENT_SHADER,fragment]]){
+      const sh=g.createShader(type);g.shaderSource(sh,src);g.compileShader(sh);
+      if(!g.getShaderParameter(sh,g.COMPILE_STATUS))throw Error(g.getShaderInfoLog(sh));
+      g.attachShader(this.program,sh);g.deleteShader(sh);
+    }
+    g.linkProgram(this.program);if(!g.getProgramParameter(this.program,g.LINK_STATUS))throw Error(g.getProgramInfoLog(this.program));
+    this.u=Object.fromEntries(['vp','center','elevations[0]','radius','mask','spread','strength'].map(n=>[n,g.getUniformLocation(this.program,n)]));
+    this.elevations=new Float32Array(width*width);
+    this.ground=this.createMask();
+    this.aircraft=this.createMask();
+  }
+  createMask(){
+    const g=this.g,texture=g.createTexture(),target=g.createFramebuffer();
+    g.bindTexture(g.TEXTURE_2D,texture);g.texStorage2D(g.TEXTURE_2D,1,g.RGBA8,size,size);
+    for(const [key,value] of [[g.TEXTURE_MIN_FILTER,g.LINEAR],[g.TEXTURE_MAG_FILTER,g.LINEAR],[g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE],[g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE]])g.texParameteri(g.TEXTURE_2D,key,value);
+    g.bindFramebuffer(g.DRAW_FRAMEBUFFER,target);g.framebufferTexture2D(g.DRAW_FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,texture,0);g.bindFramebuffer(g.DRAW_FRAMEBUFFER,null);
+    return {texture,target};
+  }
+  capture(actors,mask,radius){
+    const g=this.g;
+    this.mat.set(1/radius,0,0,0, 0,0,1/radius,0, 0,0,0,0, 0,0,0,1);
+    g.bindFramebuffer(g.DRAW_FRAMEBUFFER,mask.target);g.viewport(0,0,size,size);
+    g.disable(g.DEPTH_TEST);g.disable(g.BLEND);g.clearBufferfv(g.COLOR,0,[0,0,0,0]);
+    g.uniformMatrix4fv(actors.u.vp,false,this.mat.elements);g.uniform1f(actors.u.floorY,0);
+  }
+  restore(engine){
+    const g=this.g;
+    g.bindFramebuffer(g.DRAW_FRAMEBUFFER,engine.sceneTarget.msF);g.viewport(0,0,engine.canvas.width,engine.canvas.height);
+    g.enable(g.DEPTH_TEST);g.enable(g.BLEND);
+  }
+  drawGround(actors,casters,w,vp){
+    const v=casters[0],sun=actors.engine.sun,dy=Math.max(.25,sun[1]);
+    const floor=v.floorY??v.y,alt=Math.max(0,v.y-floor);
+    const x=v.x-(alt+.85)*sun[0]/dy,z=v.z-(alt+.85)*sun[2]/dy;
+    const radius=1.25+.9*Math.hypot(sun[0],sun[2])/dy;
+    this.capture(actors,this.ground,radius);
+    for(const caster of casters){
+      actors.place(caster.x-x,caster.y-floor,caster.z-z,caster.yaw,caster.pitch,caster.bank);
+      actors.paint(caster.m,true);
+    }
+    this.restore(actors.engine);
+    this.receiver(x,z,radius,(px,pz)=>w.footSurface(px,pz)+.014);
+    this.blend(actors,this.ground,vp,x,z,radius,1.45+alt*.9,actors.engine.lighting.direct);
+  }
+  drawAircraft(actors,v,model,w,vp){
+    const e=actors.engine,alt=v.y-w.surface(v.x,v.z);
+    if(alt>18)return;
+    const sun=e.sun,dx=sun[0]/Math.max(.25,sun[1]),dz=sun[2]/Math.max(.25,sun[1]),radius=12;
+    const x=v.x-alt*dx,z=v.z-alt*dz,floor=w.surface(x,z),key=[v.yaw,v.phase,v.bank,v.pitch,dx,dz].join('/');
+    if(key!==this.key||model!==this.model){
+      this.key=key;this.model=model;
+      // Project in aircraft-local space, so coordinates retain precision when far from origin.
+      this.capture(actors,this.aircraft,radius);
+      actors.place(0,0,0,v.yaw,v.pitch,v.bank);actors.paint(model,true);
+      this.restore(e);
+    }
+    const slopeX=(w.surface(x+2,z)-w.surface(x-2,z))/4,slopeZ=(w.surface(x,z+2)-w.surface(x,z-2))/4;
+    this.receiver(x,z,radius,(px,pz)=>floor+.024+slopeX*(px-x)+slopeZ*(pz-z));
+    this.blend(actors,this.aircraft,vp,x,z,radius,1.15+alt*.34,Math.max(0,1-alt/18)*1.1);
+  }
+  receiver(x,z,radius,sample){
+    const step=2*radius/cells;
+    for(let row=0;row<width;row++)for(let col=0;col<width;col++){
+      this.elevations[row*width+col]=sample(x-radius+step*col,z-radius+step*row);
+    }
+  }
+  blend(actors,mask,vp,x,z,radius,spread,strength){
+    const g=this.g,u=this.u;g.useProgram(this.program);g.bindVertexArray(null);g.uniformMatrix4fv(u.vp,false,vp);
+    g.uniform2f(u.center,x,z);g.uniform1fv(u['elevations[0]'],this.elevations);
+    g.uniform1f(u.radius,radius);g.uniform1f(u.spread,spread/size);g.uniform1f(u.strength,strength);
+    g.activeTexture(g.TEXTURE1);g.bindTexture(g.TEXTURE_2D,mask.texture);g.uniform1i(u.mask,1);
+    g.depthMask(false);g.drawArrays(g.TRIANGLES,0,6*cells*cells);g.depthMask(true);
+    g.useProgram(actors.program);g.uniformMatrix4fv(actors.u.vp,false,vp);
+  }
+  dispose(){
+    const g=this.g;
+    for(const {target,texture} of [this.ground,this.aircraft]){g.deleteFramebuffer(target);g.deleteTexture(texture);}
+    g.deleteProgram(this.program);
+  }
+}

@@ -125,7 +125,9 @@ def libraries(bundle):
  }else if(use){
   this.refVP=nextRefVP;this.probeMode=""",
         "if(mainVisible.hasWater&&(use?refresh:": "if(mainVisible.hasWater&&(use||this.gameScenery?.mirror?.needs(camera,state)!==false)&&(use?refresh:",
-        "this.draw(this.main,this.vp,camera.eye,0);": "if(shore)shore.primeLake(mainVisible); this.draw(this.main,this.vp,camera.eye,0); if(shore||!use)this.gameScenery?.mirror?.observe(camera,mainVisible);",
+        # The colour pass must also own water depth. A separate depth-only
+        # projection can reject its pixels when the near plane cuts the lake.
+        "this.draw(this.main,this.vp,camera.eye,0);": "this.draw(this.main,this.vp,camera.eye,0); if(shore||!use)this.gameScenery?.mirror?.observe(camera,mainVisible);",
     }
     # Sample the depth-reprojected capture in the actual water fragment. This
     # keeps a single colour filter and skips a separate full-target warp/copy.

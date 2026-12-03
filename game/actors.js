@@ -1,6 +1,6 @@
 import {GLTFLoader,KTX2Loader,MeshoptDecoder,Matrix4,Quaternion,Vector3,Euler} from './vendor/actors.js';
 import {Crowd} from './crowd.js';
-import {AircraftShadow} from './aircraft-shadow.js';
+import {ActorShadow} from './actor-shadow.js';
 import {PlayerPose} from './poses.js';
 const base=new URL('../art/actors/',import.meta.url);
 const vertex=`#version 300 es
@@ -13,8 +13,10 @@ uniform highp sampler2D palette;uniform vec3 sun;uniform float floorY;
 out vec2 texUV;out vec3 nrm,world,shadowCoord,local;
 mat4 bone(float i){int y=int(i);return mat4(texelFetch(palette,ivec2(0,y),0),texelFetch(palette,ivec2(1,y),0),texelFetch(palette,ivec2(2,y),0),texelFetch(palette,ivec2(3,y),0));}
 void main(){mat4 m=model;if(skin)m=m*bindInverse*(weights.x*bone(joints.x)+weights.y*bone(joints.y)+weights.z*bone(joints.z)+weights.w*bone(joints.w))*bindMatrix;
-vec4 w=m*vec4(pos,1.);world=w.xyz;local=(partMatrix*vec4(pos,1.)).xyz;nrm=normalize(transpose(inverse(mat3(m)))*normal);texUV=uv;vec4 light=lightVP*w;shadowCoord=light.xyz/light.w*.5+.5;
-if(shadowPass){float dy=max(0.,w.y-floorY);w.xz-=sun.xz*dy/max(.25,sun.y);w.y=floorY+.013;}gl_Position=vp*w;}`;
+vec4 w=m*vec4(pos,1.);texUV=uv;
+if(shadowPass){float dy=max(0.,w.y-floorY);w.xz-=sun.xz*dy/max(.25,sun.y);w.y=floorY;gl_Position=vp*w;return;}
+world=w.xyz;local=(partMatrix*vec4(pos,1.)).xyz;nrm=normalize(transpose(inverse(mat3(m)))*normal);
+vec4 light=lightVP*w;shadowCoord=light.xyz/light.w*.5+.5;gl_Position=vp*w;}`;
 const fragment=`#version 300 es
 precision highp float;precision highp sampler2DShadow;
 uniform sampler2D albedo,normalMap,roughMap;uniform sampler2DShadow shade;
@@ -90,7 +92,7 @@ export class Actors{
     g.texImage2D(g.TEXTURE_2D,0,g.RGBA32F,4,80,0,g.RGBA,g.FLOAT,null);return palette;};
     this.palette=makePalette();
     this.white=this.texture(null,false);this.whiteColor=this.texture(null,true);
-    this.aircraftShadow=new AircraftShadow(g);this.counts={};this.lod={bike:0,heli:0};
+    this.shadow=new ActorShadow(g);this.counts={};this.lod={bike:0,heli:0};
   }
   texture(map,srgb){
     const key=(map?.source?.uuid||'white')+Number(srgb);
@@ -169,13 +171,20 @@ export class Actors{
     for(const part of model.list){
       const {o,m}=part;if(part.glass!==glassOnly||shadow&&part.glass)continue;
       g.uniformMatrix4fv(u.model,false,this.combined.multiplyMatrices(this.placement,o.matrixWorld).elements);
-      g.uniformMatrix4fv(u.partMatrix,false,o.matrixWorld.elements);
-      g.uniform1i(u.garment,part.garment);g.uniform1i(u.skin,Number(!!o.isSkinnedMesh));
-      if(o.isSkinnedMesh){g.activeTexture(g.TEXTURE4);g.bindTexture(g.TEXTURE_2D,this.palette);}
-      if(o.isSkinnedMesh){g.uniformMatrix4fv(u.bindMatrix,false,o.bindMatrix.elements);g.uniformMatrix4fv(u.bindInverse,false,o.bindMatrixInverse.elements);}
-      g.uniform3f(u.tint,m.color.r,m.color.g,m.color.b);g.uniform1i(u.cutout,Number(part.hair||m.alphaTest>0));g.uniform1i(u.hasNormal,Number(!!m.normalMap));
-      g.uniform1f(u.roughness,m.roughness);g.uniform1f(u.metalness,m.metalness);g.uniform1f(u.opacity,m.opacity);
-      for(const [unit,t] of [[1,part.tex],[2,part.normal],[3,part.rough]]){g.activeTexture(g.TEXTURE0+unit);g.bindTexture(g.TEXTURE_2D,t);}
+      g.uniform1i(u.skin,Number(!!o.isSkinnedMesh));
+      if(o.isSkinnedMesh){
+        g.activeTexture(g.TEXTURE4);g.bindTexture(g.TEXTURE_2D,this.palette);
+        g.uniformMatrix4fv(u.bindMatrix,false,o.bindMatrix.elements);g.uniformMatrix4fv(u.bindInverse,false,o.bindMatrixInverse.elements);
+      }
+      g.uniform1i(u.cutout,Number(part.hair||m.alphaTest>0));g.uniform1f(u.opacity,m.opacity);
+      g.activeTexture(g.TEXTURE1);g.bindTexture(g.TEXTURE_2D,part.tex);
+      if(!shadow){
+        g.uniformMatrix4fv(u.partMatrix,false,o.matrixWorld.elements);g.uniform1i(u.garment,part.garment);
+        g.uniform3f(u.tint,m.color.r,m.color.g,m.color.b);g.uniform1i(u.hasNormal,Number(!!m.normalMap));
+        g.uniform1f(u.roughness,m.roughness);g.uniform1f(u.metalness,m.metalness);
+        g.activeTexture(g.TEXTURE2);g.bindTexture(g.TEXTURE_2D,part.normal);
+        g.activeTexture(g.TEXTURE3);g.bindTexture(g.TEXTURE_2D,part.rough);
+      }
       if(!shadow&&part.glass){g.enable(g.BLEND);g.blendFunc(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA);g.depthMask(false);}
       g.bindVertexArray(part.vao);g.drawElements(g.TRIANGLES,part.n,part.type,0);
       if(!shadow&&part.glass){g.disable(g.BLEND);g.depthMask(true);}
@@ -207,15 +216,17 @@ export class Actors{
     g.uniformMatrix4fv(u.vp,false,vp);g.uniformMatrix4fv(u.lightVP,false,e.lightVP);g.uniform3fv(u.sun,e.sun);g.uniform3fv(u.eye,eye);g.uniform1i(u.hdr,Number(e.hdr));
     for(const [name,unit] of [['shade',0],['albedo',1],['normalMap',2],['roughMap',3],['palette',4]])g.uniform1i(u[name],unit);
     g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,e.shadowTarget.tex);g.activeTexture(g.TEXTURE4);g.bindTexture(g.TEXTURE_2D,this.palette);
-    if(pass===0){
+    if(pass===0&&e.lighting.direct>.025){
       g.enable(g.BLEND);g.blendFunc(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA);g.depthFunc(g.LESS);
-      for(const v of visible)if(v.heli&&Math.hypot(v.x-eye[0],v.z-eye[2])<75)this.aircraftShadow.draw(this,sim.heli,v.m,sim,vp);
-      for(const v of visible)if(v.ground&&Math.hypot(v.x-eye[0],v.z-eye[2])<36){this.place(v.x,v.y,v.z,v.yaw,v.pitch,v.bank,v.opening);g.uniform1f(u.floorY,v.floorY??v.y);this.paint(v.m,true);}
+      for(const v of visible)if(v.heli&&Math.hypot(v.x-eye[0],v.z-eye[2])<75)this.shadow.drawAircraft(this,sim.heli,v.m,sim.walker,vp);
+      const ground=visible.filter(v=>v.ground&&Math.hypot(v.x-eye[0],v.z-eye[2])<36);
+      if(sim.mode==='bike'&&ground.length)this.shadow.drawGround(this,ground,sim.walker,vp);
+      else for(const v of ground)this.shadow.drawGround(this,[v],sim.walker,vp);
       g.depthFunc(g.LEQUAL);g.disable(g.BLEND);
     }
     for(const v of visible){this.place(v.x,v.y,v.z,v.yaw,v.pitch,v.bank,v.opening);this.paint(v.m,false);}
     for(const v of visible)if(v.m.hasGlass){this.place(v.x,v.y,v.z,v.yaw,v.pitch,v.bank,v.opening);this.paint(v.m,false,true);}
     g.bindVertexArray(null);g.activeTexture(g.TEXTURE0);if(cull)g.enable(g.CULL_FACE);
   }
-  dispose(){const g=this.gl;this.crowd?.dispose();this.aircraftShadow.dispose();for(const r of this.resources){g.deleteVertexArray(r.vao);for(const b of r.buffers)g.deleteBuffer(b);}for(const t of this.textures.values())g.deleteTexture(t);g.deleteTexture(this.palette);g.deleteProgram(this.program);}
+  dispose(){const g=this.gl;this.crowd?.dispose();this.shadow.dispose();for(const r of this.resources){g.deleteVertexArray(r.vao);for(const b of r.buffers)g.deleteBuffer(b);}for(const t of this.textures.values())g.deleteTexture(t);g.deleteTexture(this.palette);g.deleteProgram(this.program);}
 }
