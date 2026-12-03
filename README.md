@@ -29,16 +29,9 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
 
 PKU-3D 是校园建模来源。PKU-GTA 在 `campus/` 收录一份可分发构建快照，连同来源、许可和每个文件的 SHA-256 一起提交 Git。玩家只需克隆本仓库。场景缓存、启动包和离线回退均随版本固定。
 
-上游完成校园构建后，在本仓库运行：
+把两个仓库并排放在 `pku/` 和 `pku-gta/` 时，完成 PKU-3D 的正常构建会同步更新本地游戏站点。单独运行游戏的 `npm run build` 也会核对校园文件，楼体、台阶、道路和行走面随同一份构建更新。校园几何变化时会重新生成游戏远景，首次生成前在游戏仓库运行 `npm ci`。
 
-```sh
-python3 scripts/campus.py sync ../pku
-python3 scripts/campus.py verify
-python3 scripts/campus.py build
-npm test
-```
-
-远景派生素材随仓库提交。安装过开发依赖后，同步脚本会在校园场景变化时自动重建这些素材；也可用 `npm run build:scenery` 单独重建。只有 Python 时，同步后的新场景可以先使用原生校园网格。
+其他目录布局可在游戏仓库运行 `python3 scripts/campus.py build /path/to/PKU-3D`。只克隆游戏也可以离线构建，此时使用仓库固定的校园版本。构建会核对共享人物模型、人物远景网格的索引和动作原件。运行 `npm run verify:campus` 可单独检查，配对的仓库还会逐文件比对上游构建。
 
 导入会先暂存并校验文件，再替换本地校园目录。核对 `campus/campus.lock.json` 的场景哈希与文件变化，并实际试玩西门、湖畔和起降场，再提交升级。锁文件中的 `checkoutHeadAtImport` 记录导入时的上游工作区提交。构建可能包含额外的本地改动，文件指纹是精确复现该快照的依据。适配器从上游网站包保留校园公共运行库，并为游戏提供独立入口。上游入口边界发生变化会中止导入。
 

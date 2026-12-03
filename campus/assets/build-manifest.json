@@ -1,7 +1,7 @@
 {
   "version": "2.0.0",
-  "htmlBytes": 19919,
-  "scriptBytes": 16697625,
+  "htmlBytes": 19993,
+  "scriptBytes": 18162856,
   "runtimeData": [
     {
       "file": "data-25ea5ae72b953f7f.js",
@@ -19,27 +19,32 @@
       "sha256": "64000b288ad43f6b846b9213887859874da2d926db189716dbf8286fc9c2ad1b"
     },
     {
-      "file": "data-a1c3cfd2b417b71b.js",
-      "bytes": 6169332,
-      "sha256": "a1c3cfd2b417b71b9da2cff75294953ab3fdb77c3d27217c0e2387630958336d"
+      "file": "data-f6c24e919094197a.js",
+      "bytes": 6180597,
+      "sha256": "f6c24e919094197a9c76a792448badfa45f0a61dbdabd13e54b0183d5d60d39b"
+    },
+    {
+      "file": "campus-actors-62be4827417f99e1.js",
+      "bytes": 1330182,
+      "sha256": "62be4827417f99e1949cdb09370cb9abf3c5ea4e8d3f3267bb37355009910351"
     }
   ],
-  "sceneCompressedBytes": 153757793,
-  "sceneSourceHash": "dd81a4987badfae21139172f76c37193e2b8d9c788873692bdf0d1765b4eb0f8",
+  "sceneCompressedBytes": 154112574,
+  "sceneSourceHash": "de64eacf4f8b1c88b84c4132d14cd6ff80e2290a1bfb70e465a408ccf42c0033",
   "images": 0,
-  "copiedAssets": 493,
-  "bundle": "app-0f8d11217b941c1b.js",
+  "copiedAssets": 501,
+  "bundle": "app-3927ad2fc53ba711.js",
   "walkSupport": {
-    "sha256": "f256316294df50f043492d12cadc348ba40d0ff25778f51e7b69ac235c6d8afa",
-    "gzip": "walk-support-af49a25bf6794e84.json.gz",
-    "script": "walk-support-381a7b101b66519a.js",
-    "rawBytes": 5995991,
-    "gzipBytes": 3170493,
-    "scriptBytes": 5996013
+    "sha256": "aa3526a2c5923930b2ad8f063766f2bf3c59017c8417104bfe8e9afbdc5a52d8",
+    "gzip": "walk-support-f0b224cdce364f33.json.gz",
+    "script": "walk-support-8f029b82f43972b9.js",
+    "rawBytes": 6157072,
+    "gzipBytes": 3264560,
+    "scriptBytes": 6157094
   },
   "sceneTransport": {
     "parts": 4,
-    "bytes": 118778978,
+    "bytes": 118862714,
     "maxPartBytes": 33427170
   }
 }

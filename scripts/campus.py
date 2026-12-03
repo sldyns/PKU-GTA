@@ -1,5 +1,6 @@
 """Import an upstream website build and pin its exact public runtime bytes."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -7,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -183,26 +185,86 @@ def inventory(root):
     return {p.relative_to(root).as_posix(): digest(p) for p in sorted(root.rglob("*"))
             if p.is_file() and p.name != "campus.lock.json"}
 
+NOTICES = ("LICENSE", "DATA_LICENSE.md", "docs/SOURCES.md", "docs/LICENSING.md")
+
+
+def verify_actor_sources(assets, actors):
+    """Match the game originals against the provenance inside the compiled viewer."""
+    manifest = json.loads((assets / "build-manifest.json").read_bytes())
+    packets = [r["file"] for r in manifest["runtimeData"] if r["file"].startswith("campus-actors-")]
+    if len(packets) != 1:
+        raise ValueError("The campus build must contain one shared character packet")
+
+    def provenance(js):
+        _, marker, source = js.partition("const source=")
+        if not marker:
+            raise ValueError("Missing shared character provenance in the campus build")
+        return json.JSONDecoder().raw_decode(source)[0]
+
+    model = provenance((assets / packets[0]).read_text())["sha256"]
+    bundle = (assets / manifest["bundle"]).read_text()
+    clips = provenance(bundle.partition("/* src/campus-actor-walk.js */")[2])
+    checks = list(model.items())
+    for name, clip in clips.items():
+        file = {"studentRun": "run.json", "studentIdle": "student.glb"}.get(name, name + ".glb")
+        checks.append((file, clip["sha256"]))
+    for file, expected in checks:
+        path = actors / file
+        if not path.is_file() or digest(path) != expected:
+            raise ValueError(f"Shared character differs: {file}. Rebuild the PKU-3D character assets from the same originals.")
+
+
+def scenery_matches(scene, scenery):
+    for name in ("catalog.json", "districts.json", "terrain.json"):
+        try:
+            version = json.loads((scenery / name).read_bytes()).get("scene")
+        except (FileNotFoundError, json.JSONDecodeError):
+            return False
+        if version != scene:
+            return False
+    return all((scenery / name).is_file() for name in ("indices.bin", "districts.bin.gz", "walls.bin"))
+
+
+@contextmanager
+def campus_lock():
+    # Keep one writer across import, derived geometry generation and site installation.
+    key = hashlib.sha256(os.fsencode(ROOT)).hexdigest()
+    with (Path(tempfile.gettempdir()) / ("pku-gta-campus-" + key + ".lock")).open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def verify(root=None):
     root = CAMPUS if root is None else root
     lock = json.loads((root / "campus.lock.json").read_text())
     if inventory(root) != lock["files"]:
         raise ValueError("Campus files differ from the locked snapshot")
+    verify_actor_sources(root / "assets", ROOT / "art/actors")
     return lock
 
-def sync(upstream):
+def entry_scripts(dist):
+    return re.findall(r'<script defer src="(assets/[^"]+\.js)">', (dist / "index.html").read_text())
+
+
+def sync(upstream, *, require_scenery=False):
     dist = upstream / "dist"
     manifest = json.loads((dist / "assets/build-manifest.json").read_text())
     bundle = manifest["bundle"]
     libraries(dist / "assets" / bundle)
+    verify_actor_sources(dist / "assets", ROOT / "art/actors")
     with tempfile.TemporaryDirectory(dir=ROOT, prefix=".campus-import-") as tmp:
         stage = Path(tmp) / "next"
         shutil.copytree(dist / "assets", stage / "assets", ignore=shutil.ignore_patterns(".DS_Store", "style-*.css"))
-        for name in ("LICENSE", "DATA_LICENSE.md", "docs/SOURCES.md", "docs/LICENSING.md"):
+        for name in NOTICES:
             (stage / name).parent.mkdir(exist_ok=True)
             shutil.copyfile(upstream / name, stage / name)
-        entry = (dist / "index.html").read_text()
-        scripts = re.findall(r'<script defer src="(assets/[^"]+\.js)">', entry)
+        scripts = entry_scripts(dist)
         if not scripts or scripts[-1] != "assets/" + bundle:
             raise ValueError("Incompatible build entry")
         for file in scripts:
@@ -219,8 +281,12 @@ def sync(upstream):
                     sceneSourceHash=manifest["sceneSourceHash"], scripts=scripts, files=files)
         (stage / "campus.lock.json").write_text(json.dumps(lock, indent=2, ensure_ascii=False) + "\n")
         scenery = ROOT / "art" / "scenery"
-        catalog = scenery / "catalog.json"
-        refresh = not catalog.exists() or json.loads(catalog.read_text())["scene"] != manifest["sceneSourceHash"]
+        old_lock = CAMPUS / "campus.lock.json"
+        previous = json.loads(old_lock.read_bytes())["files"] if old_lock.exists() else {}
+        def geometry_files(entries):
+            return {k: v for k, v in entries.items() if k.startswith("assets/runtime/scene/")}
+        refresh = (geometry_files(previous) != geometry_files(files)
+                   or not scenery_matches(manifest["sceneSourceHash"], scenery))
         replacements = [(stage, CAMPUS)]
         if refresh:
             node = shutil.which("node")
@@ -228,12 +294,14 @@ def sync(upstream):
                 output = Path(tmp) / "scenery"
                 baked = subprocess.run([node, str(ROOT / "scripts" / "scenery-lod.mjs"),
                                         str(stage / "assets" / "runtime" / "scene"), str(output)])
-                if baked.returncode == 0:
+                if baked.returncode == 0 and scenery_matches(manifest["sceneSourceHash"], output):
                     replacements.append((output, scenery))
                 else:
                     print("Distance mesh generation failed; this scene will use native campus geometry.")
             else:
                 print("Campus imported with native scenery. Run npm ci and npm run build:scenery for distance batches.")
+        if require_scenery and refresh and len(replacements) == 1:
+            raise ValueError("Game scenery was not rebuilt. Install game dependencies with npm ci and retry.")
         # Publish both verified sets together, restoring the previous set on failure.
         installed, backups = [], []
         try:
@@ -292,16 +360,43 @@ def build():
             raise
         print(f"Built independent site with {len(lock['files'])} checked campus files")
 
+def paired_build(upstream):
+    # Compare the complete distribution. A material, a walking surface or a character
+    # can change even when the static scene hash stays the same.
+    dist = upstream / "dist"
+    assets = dist / "assets"
+    manifest = json.loads((assets / "build-manifest.json").read_bytes())
+    expected = {p.relative_to(dist).as_posix(): digest(p) for p in assets.rglob("*")
+                if p.is_file() and p.name != ".DS_Store" and not p.match("style-*.css")}
+    expected.update({name: digest(upstream / name) for name in NOTICES})
+    lock_path = CAMPUS / "campus.lock.json"
+    lock = json.loads(lock_path.read_bytes()) if lock_path.exists() else {}
+    scene = manifest["sceneSourceHash"]
+    if (lock.get("files") != expected or lock.get("sceneSourceHash") != scene
+            or lock.get("scripts") != entry_scripts(dist)
+            or inventory(CAMPUS) != expected or not scenery_matches(scene, ROOT / "art/scenery")):
+        sync(upstream, require_scenery=True)
+    build()
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("action", choices=["sync", "verify", "build"])
     p.add_argument("upstream", nargs="?", type=Path)
     args = p.parse_args()
-    if args.action == "sync":
-        if not args.upstream:
-            p.error("sync requires a PKU-3D checkout containing dist/")
-        sync(args.upstream.resolve())
-    elif args.action == "verify":
-        print(f"Verified {len(verify()['files'])} files")
-    else:
-        build()
+    with campus_lock():
+        upstream = args.upstream or ROOT.with_name("pku")
+        paired = args.upstream or (upstream / "scripts/verify_shared_campus.py").is_file()
+        if args.action == "sync":
+            if not args.upstream:
+                p.error("sync requires a PKU-3D checkout containing dist/")
+            sync(args.upstream.resolve())
+        elif args.action == "verify":
+            print(f"Verified {len(verify()['files'])} files")
+            if paired:
+                subprocess.run([sys.executable, str(upstream / "scripts/verify_shared_campus.py"), str(ROOT)], check=True)
+        else:
+            if paired:
+                paired_build(upstream.resolve())
+            else:
+                build()
