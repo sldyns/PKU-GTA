@@ -3,6 +3,16 @@ import {Crowd} from './crowd.js';
 import {ActorShadow} from './actor-shadow.js';
 import {PlayerPose} from './poses.js';
 const base=new URL('../art/actors/',import.meta.url);
+async function loadModels(names){
+  const ktx=new KTX2Loader().setTranscoderPath(new URL('./vendor/basis/',import.meta.url).href).setWorkerLimit(1);
+  // Request RGBA mips for direct upload into the campus WebGL context.
+  ktx.workerConfig={};
+  try{
+    const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx);
+    const entries=await Promise.all(names.map(async name=>[name,await loader.loadAsync(new URL(name+'.glb',base).href)]));
+    return Object.fromEntries(entries);
+  }finally{ktx.dispose();}
+}
 const vertex=`#version 300 es
 precision highp float;
 layout(location=0) in vec3 pos;layout(location=1) in vec3 normal;layout(location=2) in vec2 uv;
@@ -71,18 +81,34 @@ function attribute(g,name,size,count){
 }
 export class Actors{
   static async load(engine){
+    const [models,run]=await Promise.all([
+      loadModels(['student','bike0','heli0','canopy']),
+      fetch(new URL('run.json',base)).then(r=>{if(!r.ok)throw Error('跑步动作载入失败');return r.json();}),
+    ]);
+    if(engine.disposed||engine.gl.isContextLost())throw Error('角色载入已中断');
     const a=new Actors(engine);
-    const ktx=new KTX2Loader().setTranscoderPath(new URL('./vendor/basis/',import.meta.url).href).setWorkerLimit(1);
-    // Request RGBA mips for direct upload into the campus context on every WebGL2 implementation.
-    ktx.workerConfig={};
     try{
-      const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx);
-      const names=['student','bike0','bike1','bike2','heli0','heli1','heli2','canopy','visitor','classmate','athlete'];
-      const [models,run,crowdIndices]=await Promise.all([Promise.all(names.map(n=>loader.loadAsync(new URL(n+'.glb',base).href))),fetch(new URL('run.json',base)).then(r=>{if(!r.ok)throw Error('跑步动作载入失败');return r.json();}),fetch(new URL('crowd-lod.bin',base)).then(r=>{if(!r.ok)throw Error('行人远景模型载入失败');return r.arrayBuffer();})]);
-      models[0].animations.push(models[0].animations[0].constructor.parse(run));
-      for(let i=0;i<names.length;i++)a.addModel(names[i],models[i]);
-      a.player=new PlayerPose(models[0]);a.crowd=new Crowd(a,Object.fromEntries(['visitor','classmate','athlete'].map(n=>[n,models[names.indexOf(n)]])),crowdIndices);a.loaded=true;return a;
-    }catch(e){a.dispose();throw e;}finally{ktx.dispose();}
+      models.student.animations.push(models.student.animations[0].constructor.parse(run));
+      for(const [name,model] of Object.entries(models))a.addModel(name,model);
+      a.player=new PlayerPose(models.student);
+      return a;
+    }catch(e){a.dispose();throw e;}
+  }
+  async loadDetails(layer,current){
+    const crowdNames=['visitor','classmate','athlete'];
+    const [models,indices]=await Promise.all([
+      loadModels(['bike1','bike2','heli1','heli2',...crowdNames]),
+      fetch(new URL('crowd-lod.bin',base)).then(r=>{if(!r.ok)throw Error('行人远景模型载入失败');return r.arrayBuffer();}),
+    ]);
+    for(const [name,model] of Object.entries(models)){
+      await new Promise(requestAnimationFrame);
+      if(!current())return;
+      this.addModel(name,model);
+    }
+    await new Promise(requestAnimationFrame);
+    if(!current())return;
+    this.crowd=new Crowd(this,Object.fromEntries(crowdNames.map(name=>[name,models[name]])),indices);
+    this.crowd.attach(layer);
   }
   constructor(engine){
     this.engine=engine;this.gl=engine.gl;const g=this.gl;this.program=program(g);
@@ -153,6 +179,7 @@ export class Actors{
     const pixels=(v.type==='bike'?1.7:11.3)*this.engine.canvas.height/dist;
     let level=this.lod[v.type];
     if(pixels>185)level=0;else if(pixels<125&&pixels>32)level=1;else if(pixels<23)level=2;
+    if(!this.models[v.type+level])level=0;
     this.lod[v.type]=level;return this.models[v.type+level];
   }
   place(x,y,z,yaw,pitch=0,bank=0,opening){
@@ -193,7 +220,7 @@ export class Actors{
   draw(vp,eye,sim,pass){
     const g=this.gl,e=this.engine,u=this.u;this.update(sim);
     const active=[];
-    this.crowd.draw(vp,eye,sim,pass);
+    this.crowd?.draw(vp,eye,sim,pass);
     for(const v of [sim.bike,sim.heli]){
       if(Math.hypot(v.x-eye[0],v.z-eye[2])>(v.type==='bike'?300:1900))continue;
       const m=this.choose(v,eye);this.poseVehicle(m,v);active.push({m,x:v.x,y:v.y,z:v.z,yaw:v.yaw,pitch:v.pitch,bank:v.bank,heli:v.type==='heli',ground:v.type==='bike'});

@@ -19,14 +19,14 @@ export class Simulation {
   constructor(walker, airspace) {
     this.walker=walker; this.airspace=airspace; this.mode='foot';
     this.health=1;this.stamina=1; this.cameraYaw=0; this.cameraPitch=0; this.notice=''; this.noticeUntil=0;
-    this.time=0; this.lookHold=0; this.boarding=null;this.jump=null;this.descent=null;this.groundSpeed=0;
+    this.time=0; this.lookHold=0; this.bikeAim=null;this.boarding=null;this.jump=null;this.descent=null;this.groundSpeed=0;
     this.travelTo('gate');
     const p=PLACES['east-lawn'];
     this.heli=makeVehicle('heli',p,walker.surface(p.x,p.z));
     const [x,z]=walker.position;
     const choices=[[1.30,1.88],[1.6,1.2],[-1,-1],[1.2,-1.4]];
     const [dx,dz]=choices.find(([a,b])=>walker.allowed([x+a,z+b])&&!walker.crosses([x,z],[x+a,z+b]))||[0,0];
-    this.bike=makeVehicle('bike',{x:x+dx,z:z+dz,yaw:1.70},walker.surface(x+dx,z+dz));
+    this.bike=makeVehicle('bike',{x:x+dx,z:z+dz,yaw:PLACES.gate.yaw},walker.surface(x+dx,z+dz));
   }
   get vehicle(){return this.mode==='bike'?this.bike:this.mode==='heli'?this.heli:null;}
   get position(){const v=this.vehicle;if(this.descent)return [this.descent.x,this.descent.z];return v?[v.x,v.z]:this.walker.position;}
@@ -52,7 +52,7 @@ export class Simulation {
     if(!this.walker.enterNearby(p,heading))return false;
     if(v)v.speed=0;
     this.jump=null;this.groundSpeed=0;
-    this.mode='foot';this.boarding=null;this.cameraYaw=this.walker.yaw;this.cameraPitch=0;return true;
+    this.mode='foot';this.boarding=null;this.bikeAim=null;this.cameraYaw=this.walker.yaw;this.cameraPitch=0;return true;
   }
   interact(){
     if(this.boarding||this.descent)return;
@@ -86,7 +86,10 @@ export class Simulation {
     this.boarding={vehicle:next,elapsed:0,from:[...this.walker.position]};
     this.say(next.name,1.1);
   }
-  look(dx,dy){this.cameraYaw+=dx*.005;this.cameraPitch=clamp(this.cameraPitch-dy*.003,-.75,.50);this.lookHold=1.4;}
+  look(dx,dy){
+    this.cameraYaw+=dx*.005;this.cameraPitch=clamp(this.cameraPitch-dy*.003,-.75,.50);this.lookHold=1.4;
+    if(this.mode==='bike'&&dx)this.bikeAim=this.cameraYaw;
+  }
   step(dt,k){
     if(!dt)return;
     this.time+=dt;this.health=Math.min(1,this.health+.008*dt);this.walker.moving=false;
@@ -101,7 +104,7 @@ export class Simulation {
       const end=b.to||[v.x,v.z];
       this.walker.position=[b.from[0]+(end[0]-b.from[0])*u,b.from[1]+(end[1]-b.from[1])*u];
       this.walker.yaw=v.yaw;this.walker.moving=true;this.walker.travel+=dt;
-      if(t===1){this.mode=b.exit?'foot':v.type;this.cameraYaw=v.yaw;this.cameraPitch=0;this.boarding=null;}
+      if(t===1){this.mode=b.exit?'foot':v.type;this.cameraYaw=v.yaw;this.cameraPitch=0;this.bikeAim=null;this.boarding=null;}
       return;
     }
     const v=this.vehicle;
@@ -118,7 +121,7 @@ export class Simulation {
       return;
     }
     if(v.type==='bike')this.ride(v,dt,k);else this.fly(v,dt,k);
-    this.followHeading(v.yaw,dt);
+    if(v.type!=='bike'||this.bikeAim===null)this.followHeading(v.yaw,dt);
   }
   followHeading(yaw,dt){
     this.lookHold=Math.max(0,this.lookHold-dt);
@@ -144,7 +147,8 @@ export class Simulation {
     if(j.vertical<=0&&j.y<=w.supportHeight()){this.jump=null;this.groundSpeed=0;}
   }
   ride(v,dt,k){
-    const w=this.walker,slope=(w.surface(v.x+Math.sin(v.yaw)*.8,v.z-Math.cos(v.yaw)*.8)-v.y)/.8;
+    const w=this.walker,front=[v.x+Math.sin(v.yaw)*.8,v.z-Math.cos(v.yaw)*.8];
+    const slope=((w.footSurface?.(...front)??w.surface(...front))-v.y)/.8;
     const pedal=k.forward>0||(k.run&&k.forward===0);
     const planting=k.forward<0&&v.speed<=0&&!(v.reverseWait>0);
     v.footPush=(v.footPush||0)+((planting||v.speed<0?1:0)-(v.footPush||0))*(-Math.expm1(-11*dt));
@@ -174,18 +178,33 @@ export class Simulation {
         v.speed=clamp(v.speed+(drive-.46-.035*v.speed*v.speed-4*clamp(slope,-.5,.5))*dt,0,15.5);
       }
     }
-    v.steer+=(k.turn*.55-v.steer)*(-Math.expm1(-7*dt));
-    v.yaw+=v.steer*Math.min(v.speed/1.1,3.25)*dt;
+    if(k.turn)this.bikeAim=null;
+    const aim=(pedal||v.speed>.12)&&k.forward>=0&&v.speed>=0&&this.bikeAim!==null?wrap(this.bikeAim-v.yaw):0;
+    const turn=k.turn||clamp(aim/.72,-1,1);
+    v.steer+=(turn*.55-v.steer)*(-Math.expm1(-7*dt));
+    const turnRate=Math.min(v.speed/1.1,3.25);
+    v.yaw+=v.steer*(pedal&&v.speed>=0?Math.max(.8,turnRate):turnRate)*dt;
     const [fx,fz]=direction(v.yaw),d=v.speed*dt,n=Math.max(1,Math.ceil(Math.abs(d)/.16));
     for(let i=0;i<n;i++){
       const q=[v.x+fx*d/n,v.z+fz*d/n];
       if(!d)break;
-      if(!w.clear(q,.43)||Math.abs(w.surface(...q)-v.y)>.21||!w.tryStep(q)){if(v.speed>5)this.health=Math.max(.2,this.health-v.speed*.015);v.speed=0;break;}
-      v.x=q[0];v.z=q[1];v.y=w.supportHeight();v.phase+=d/n/.34;
+      const next=w.clear(q,.43)?this.bikeStep(w,q,v.y):null;
+      if(next===null){if(v.speed>5)this.health=Math.max(.2,this.health-v.speed*.015);v.speed=0;break;}
+      v.x=q[0];v.z=q[1];v.y=next;v.phase+=d/n/.34;
       if(d<0&&!stroke.returning){stroke.travel-=d/n;if(stroke.travel>=.46)stroke.returning=true;}
     }
     if(pedal&&v.speed>0)v.crank=((v.crank||0)+Math.min(v.sprinting?14:9,v.speed*1.32)*dt)%(Math.PI*2);
     v.bank+=(v.steer*clamp(v.speed/13,0,.42)+.035*v.footPush-v.bank)*(-Math.expm1(-5*dt));
+  }
+  bikeStep(w,q,feet){
+    const {position,supportPoint,supportY}=w;
+    if(!w.tryStep(q))return null;
+    const next=w.supportHeight();
+    // The west gate approach and bridge joints use the campus walk surfaces,
+    // including their reachable layer below overlapping geometry.
+    if(Number.isFinite(next)&&Math.abs(next-feet)<=.28&&(!w.canStand||w.canStand(q,next)))return next;
+    Object.assign(w,{position,supportPoint,supportY});
+    return null;
   }
   fly(v,dt,k){
     const powered=k.lift>0||v.airborne;

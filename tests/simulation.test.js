@@ -19,6 +19,33 @@ test('a pedestrian can approach and mount, pedal, brake and leave the bicycle at
 test('solid steps stop a bicycle before entering an obstacle',()=>{
   const s=world();board(s);const x=s.bike.x;s.walker.tryStep=()=>false;advance(s,1,{forward:1});assert.equal(s.bike.x,x);assert.equal(s.bike.speed,0);
 });
+test('the bicycle steers towards the mouse view while pedalling and accepts keyboard override',()=>{
+  const s=world();board(s);const yaw=s.bike.yaw;
+  s.look(110,0);advance(s,.4);
+  assert.equal(s.bike.yaw,yaw);
+  advance(s,1.4,{forward:1});
+  assert.ok(s.bike.yaw-yaw>.35&&s.bike.yaw-yaw<.62);
+  const aimed=s.bike.yaw;
+  advance(s,.5,{forward:1,turn:-1});
+  assert.ok(s.bike.yaw<aimed-.18);
+  assert.equal(s.bikeAim,null);
+});
+test('the bicycle follows swept walking support at a paved transition and rejects an excessive rise',()=>{
+  const s=world();board(s);
+  const w=s.walker,x=s.bike.x;
+  w.surface=()=>2;
+  w.footSurface=()=>s.bike.y;
+  w.supportHeight=()=>w.position[0]>x+1?.52:w.position[0]>x+.2?.263:0;
+  advance(s,1.4,{forward:1});
+  assert.ok(s.bike.x>x+1);
+  assert.equal(s.bike.y,.52);
+  const limit=s.bike.x+.15;
+  w.supportHeight=()=>w.position[0]>limit?1.1:.52;
+  advance(s,1,{forward:1});
+  assert.ok(s.bike.x<=limit);
+  assert.equal(s.bike.x,w.position[0]);
+  assert.equal(s.bike.speed,0);
+});
 test('helicopter lifts vertically from the east lawn, hovers, turns and lands there',()=>{
   const s=world();s.travelTo('field');assert.equal(s.nearVehicle(),undefined);
   s.travelTo('east-lawn');board(s);assert.equal(s.mode,'heli');

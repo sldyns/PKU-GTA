@@ -6,32 +6,43 @@ import {TerrainRanges} from './terrain.js';
 import {Districts} from './districts.js';
 const root=new URL('../art/scenery/',import.meta.url);
 export class Scenery{
-  static async load(engine){
-    const s=new Scenery(engine);
-    try{
-      const response=await fetch(new URL('catalog.json',root));if(!response.ok)return s;
-      const catalog=await response.json();if(catalog.scene!==window.YY.SCENE_PACKAGE46.sourceHash)return s;
-      const data=await fetch(new URL('indices.bin',root));if(!data.ok)return s;
-      const bytes=new Uint8Array(await data.arrayBuffer());if(bytes.length!==catalog.bytes)return s;
-      const g=engine.gl;s.buffer=g.createBuffer();g.bindVertexArray(null);g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,s.buffer);
-      g.bufferData(g.ELEMENT_ARRAY_BUFFER,bytes.length,g.STATIC_DRAW);
-      for(let offset=0;offset<bytes.length;offset+=1048576){
-        g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,s.buffer);
-        g.bufferSubData(g.ELEMENT_ARRAY_BUFFER,offset,bytes.subarray(offset,offset+1048576));
-        if(offset%4194304===3145728)await new Promise(resolve=>setTimeout(resolve,0));
+  constructor(engine){this.scratch=new Float32Array(0);this.levels=new Uint8Array(0);this.engine=engine;this.mirror=new GameMirror(engine);this.records=null;this.views=[];this.byBucket=new WeakMap();}
+  async loadDetails(current){
+    const e=this.engine,g=e.gl;
+    const load=async(name,method)=>{
+      const r=await fetch(new URL(name,root));
+      return r.ok?r[method]():null;
+    };
+    const invalidate=()=>{e.visibilityCaches?.clear();e.lastReflection=-1;};
+    const scene=window.YY.SCENE_PACKAGE46.sourceHash;
+    const [walls,terrain]=await Promise.all([load('walls.bin','arrayBuffer'),load('terrain.json','json')]);
+    if(!current())return;
+    if(walls&&walls.byteLength%48===0)this.walls=new Occlusion(new Float32Array(walls));
+    if(terrain?.scene===scene)this.terrain=new TerrainRanges(terrain,e);
+    invalidate();
+
+    const catalog=await load('catalog.json','json');
+    if(catalog?.scene!==scene||!current())return;
+    const data=await load('indices.bin','arrayBuffer');
+    if(!data||data.byteLength!==catalog.bytes||!current())return;
+    const bytes=new Uint8Array(data);
+    this.buffer=g.createBuffer();g.bindVertexArray(null);g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,this.buffer);
+    g.bufferData(g.ELEMENT_ARRAY_BUFFER,bytes.length,g.STATIC_DRAW);
+    for(let offset=0;offset<bytes.length;offset+=1048576){
+      g.bindVertexArray(null);g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,this.buffer);
+      g.bufferSubData(g.ELEMENT_ARRAY_BUFFER,offset,bytes.subarray(offset,offset+1048576));
+      if(offset%4194304===3145728){
+        await new Promise(requestAnimationFrame);
+        if(!current())return;
       }
-      g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,null);s.records=catalog.records;
-      s.batches=await Districts.load(engine,root);
-      const wr=await fetch(new URL('walls.bin',root));if(wr.ok){const raw=await wr.arrayBuffer();if(raw.byteLength%48===0)s.walls=new Occlusion(new Float32Array(raw));}
-      const terrain=await fetch(new URL('terrain.json',root));
-      if(terrain.ok){
-        const pack=await terrain.json();
-        if(pack.scene===catalog.scene)s.terrain=new TerrainRanges(pack,engine);
-      }
-      return s;
-    }catch{return s;}
+    }
+    g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,null);this.records=catalog.records;
+    invalidate();
+
+    const batches=await Districts.load(e,root);
+    if(!current()){batches?.dispose();return;}
+    this.batches=batches;invalidate();
   }
-  constructor(engine){this.scratch=new Float32Array(0);this.levels=new Uint8Array(0);this.engine=engine;this.mirror=new GameMirror(engine);this.records={};this.views=[];this.byBucket=new WeakMap();}
   prepare(b){
     if(this.byBucket.has(b))return this.byBucket.get(b);
     const r=b.resource,entry=this.records[r.hash];
@@ -76,7 +87,7 @@ export class Scenery{
     this.byBucket.set(b,choice);return choice;
   }
   select(b,context,count,stream){
-    if(context.slot!==0&&context.slot!==3||context.state.distantDetail||context.state.isolate||context.state.explode)return null;
+    if(!this.records||context.slot!==0&&context.slot!==3||context.state.distantDetail||context.state.isolate||context.state.explode)return null;
     const option=this.prepare(b);if(!option)return null;
     const [x,y,z]=context.lodEye,focal=context.focal,scale=option.maxScale;
     const a=option.box;

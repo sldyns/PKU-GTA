@@ -55,6 +55,36 @@ def libraries(bundle):
     if runtime.count(near) != 1:
         raise ValueError("Review campus projection before using game flight cameras.")
     runtime = runtime.replace(near, "this.aspect,Math.max(camera.depthNear||0,M.clamp(range*.012,.15,18)),")
+    # At the dry end of Alumni Bridge the radius can still reach the deck
+    # while the centre is already beyond it. Wet footprint samples still
+    # require the real walkable deck, including on both sides of the crossing.
+    water_clear = "if(f.properties.kind==='water')return !onBridge(...p)||!footprintSamples(p,r,(x,z)=>!F.inside([x,z],f.geometry)||onBridge(x,z));"
+    if runtime.count(water_clear) == 1:
+        runtime = runtime.replace(water_clear, """if(f.properties.kind==='water'){
+    const atAlumniLanding=f.properties.pickId===35&&
+     (Math.abs(p[0]+414.986)<.6&&Math.abs(p[1]+144.656)<1.55||
+      Math.abs(p[0]+437.481)<.6&&Math.abs(p[1]+144.867)<1.55);
+    return (!onBridge(...p)&&!(atAlumniLanding&&!F.inside(p,f.geometry)))||
+      !footprintSamples(p,r,(x,z)=>!F.inside([x,z],f.geometry)||onBridge(x,z));
+   }""")
+    # The bridge's east asphalt joins a transverse stone path at the same
+    # height. Trim the asphalt in the exact ribbon footprint to stop z-fighting.
+    surface = " if(uPass==3&&(vWorld.y<uWaterLevel-.025||abs(vMat-4.0)<.1))discard;"
+    if runtime.count(surface) == 1:
+        runtime = runtime.replace(surface, surface + """
+ if(vMat==15.&&vWorld.x>-413.5&&vWorld.x<-409.9&&vWorld.z>-147.4&&vWorld.z<-142.){
+  float d=vWorld.z+144.645;
+  float west=-412.76599+d*(d<0.?-.20674:.32097);
+  float east=-410.76599+d*(d<0.?-.20872:.32834);
+  if(vWorld.x>west+.001&&vWorld.x<east-.001)discard;
+ }""")
+    # Use the general fragment only for the road batch at this junction. The
+    # fast opaque shader drops its discard prelude for the rest of the campus.
+    routing = "const next=water&&b.waterMaterial"
+    if runtime.count(routing) == 1:
+        runtime = runtime.replace(routing, """const alumniRoad=primary&&b.qualityKey==='roads-pond-ground-cut-5'&&
+     Math.abs(eye[0]+412)<55&&Math.abs(eye[2]+145)<45;
+    const next=alumniRoad?p:water&&b.waterMaterial""")
     # Keep the competition's measured hand/foot targets. The game supplies the
     # skinned people, while balls, nets, goals and scoreboard logic stay upstream.
     sports_hooks = {
@@ -384,7 +414,13 @@ def build():
         def revision(path):
             return f"{path}?v={digest(out / path)[:12]}"
 
-        # Pair the mutable entry points with this build on browser reload.
+        # Keep every mutable game module in the same build. Hosted browsers
+        # can still have an earlier dependency cached when the entry changes.
+        modules = sorted((out / "game").glob("*.js"))
+        game_revision = hashlib.sha256("".join(digest(path) for path in modules).encode()).hexdigest()[:12]
+        imports = re.compile(r"(^import .+? from ['\"])(\./[^'\"\n]+\.js)(['\"])", re.MULTILINE)
+        for path in modules:
+            path.write_text(imports.sub(rf"\g<1>\g<2>?v={game_revision}\g<3>", path.read_text()))
         scripts = lock["scripts"][:-1] + [revision("assets/campus-runtime.js")]
         tags = "\n".join(f'<script defer src="./{p}"></script>' for p in scripts)
         template = (ROOT / "index.html").read_text()
