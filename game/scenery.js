@@ -7,7 +7,7 @@ import {Districts} from './districts.js';
 const root=new URL('../art/scenery/',import.meta.url);
 export class Scenery{
   constructor(engine){this.scratch=new Float32Array(0);this.levels=new Uint8Array(0);this.engine=engine;this.mirror=new GameMirror(engine);this.records=null;this.views=[];this.byBucket=new WeakMap();}
-  async loadDetails(current){
+  async loadDetails(current,regional=null){
     const e=this.engine,g=e.gl;
     const load=async(name,method)=>{
       const r=await fetch(new URL(name,root));
@@ -21,9 +21,14 @@ export class Scenery{
     if(terrain?.scene===scene)this.terrain=new TerrainRanges(terrain,e);
     invalidate();
 
-    const catalog=await load('catalog.json','json');
-    if(catalog?.scene!==scene||!current())return;
-    const data=await load('indices.bin','arrayBuffer');
+    const catalog=regional?regional.lod:await load('catalog.json','json');
+    if(!catalog||!current()||(!regional&&catalog.scene!==scene))return;
+    const indices=async()=>{
+      if(!regional)return load('indices.bin','arrayBuffer');
+      const r=await fetch(new URL(catalog.file,new URL(regional.base,document.baseURI)));
+      return r.ok&&r.body?new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer():null;
+    };
+    const data=await indices();
     if(!data||data.byteLength!==catalog.bytes||!current())return;
     const bytes=new Uint8Array(data);
     this.buffer=g.createBuffer();g.bindVertexArray(null);g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,this.buffer);
@@ -39,6 +44,7 @@ export class Scenery{
     g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,null);this.records=catalog.records;
     invalidate();
 
+    if(regional)return;
     const batches=await Districts.load(e,root);
     if(!current()){batches?.dispose();return;}
     this.batches=batches;invalidate();

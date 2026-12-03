@@ -10,6 +10,10 @@ import shutil
 import subprocess
 import sys
 import tempfile
+if __package__:
+    from .scene_region import build_west
+else:
+    from scene_region import build_west
 
 ROOT = Path(__file__).resolve().parents[1]
 CAMPUS = ROOT / "campus"
@@ -51,6 +55,22 @@ def libraries(bundle):
     if source.count(MARKER) != 1 or not source.rstrip().endswith("})(YY);"):
         raise ValueError("Upstream viewer entry changed. Review the game adapter before syncing.")
     runtime = source.partition(MARKER)[0]
+    loader = "async function load(engine,onProgress=()=>{},prepared){\n  const m=Y.SCENE_PACKAGE46;"
+    if runtime.count(loader) != 1:
+        raise ValueError("Review the game region loader against the new campus runtime")
+    runtime = runtime.replace(loader, "async function load(engine,onProgress=()=>{},prepared,m=Y.SCENE_PACKAGE46){\n  ")
+    # The full mesh layout can arrive after the west gate packet. Keep the
+    # native page recipe and resolve it against the full layout only on use.
+    pages_start = "const P=Y.Engine.prototype,plans=((scene, pages) => {"
+    pages_end = r"\}\)\(globalThis\.__PKU_RUNTIME_DATA\['YY\.SCENE_PACKAGE46'\],(\[.*?\])\);"
+    dense_pages = "for(const plan of plans.concat(surfaces))"
+    if runtime.count(pages_start) != 1 or len(re.findall(pages_end, runtime)) != 1 or runtime.count(dense_pages) != 1:
+        raise ValueError("Review the lazy full-scene page plan against the campus runtime")
+    runtime = runtime.replace(pages_start, "const P=Y.Engine.prototype,resolvePages=(scene,pages)=>{")
+    runtime = re.sub(pages_end, r"};const scenePageRecipe=\1;let scenePages;", runtime)
+    runtime = runtime.replace(dense_pages, "if(manifest===Y.SCENE_PACKAGE46&&!scenePages)"
+                              "scenePages=resolvePages(manifest,scenePageRecipe.map(page=>page.slice()));"
+                              "for(const plan of (manifest===Y.SCENE_PACKAGE46?scenePages:[]).concat(surfaces))")
     near = "this.aspect,M.clamp(range*.012,.15,18),"
     if runtime.count(near) != 1:
         raise ValueError("Review campus projection before using game flight cameras.")
@@ -395,6 +415,14 @@ def link_or_copy(src, dst):
     except OSError:
         shutil.copyfile(src, dst)
 
+def full_scene_script(scripts):
+    for path in scripts:
+        with (CAMPUS / path).open() as source:
+            if '["YY.SCENE_PACKAGE46"]=' in source.read(160):
+                return path
+    raise ValueError("The packed campus scene layout is missing")
+
+
 def build():
     lock = verify()
     with tempfile.TemporaryDirectory(dir=ROOT, prefix=".site-build-") as tmp:
@@ -402,6 +430,16 @@ def build():
         bundle = lock["scripts"][-1]
         shutil.copytree(CAMPUS / "assets", out / "assets", copy_function=link_or_copy,
                         ignore=shutil.ignore_patterns(Path(bundle).name))
+        scene_source = CAMPUS / "assets/runtime/scene"
+        starter = build_west(scene_source, out / "assets/runtime/scene", ROOT / "art/scenery")
+        layout = full_scene_script(lock["scripts"][:-1])
+        manifest = json.loads((scene_source / "manifest.json").read_bytes())
+        header = {k: manifest[k] for k in ("campus", "sourceHash")}
+        header.update(base="assets/runtime/scene/", layout=layout, layoutHash=digest(CAMPUS / layout))
+        payload = ' (globalThis.__PKU_RUNTIME_DATA ||= {})["YY.SCENE_PACKAGE46"]=' + json.dumps(
+            header, separators=(",", ":"), ensure_ascii=False) + ";\n"
+        header_path = "assets/game-campus-header-" + hashlib.sha256(payload.encode()).hexdigest()[:16] + ".js"
+        (out / header_path).write_text(payload)
         (out / "assets/campus-runtime.js").write_text(libraries(CAMPUS / bundle))
         for dirname in ("game", "art"):
             shutil.copytree(ROOT / dirname, out / dirname)
@@ -422,8 +460,10 @@ def build():
         for path in modules:
             path.write_text(imports.sub(rf"\g<1>\g<2>?v={game_revision}\g<3>", path.read_text()))
         scripts = lock["scripts"][:-1] + [revision("assets/campus-runtime.js")]
+        scripts[scripts.index(layout)] = header_path
         tags = "\n".join(f'<script defer src="./{p}"></script>' for p in scripts)
         template = (ROOT / "index.html").read_text()
+        template = template.replace("<!-- STARTER -->", f'<meta name="pku-game-region" content="assets/runtime/scene/{starter}">')
         entry = template.replace("./game/main.js", "./" + revision("game/main.js"))
         (out / "index.html").write_text(entry.replace("<!-- CAMPUS -->", tags))
         shutil.copyfile(ROOT / "CREDITS.html", out / "CREDITS.html")

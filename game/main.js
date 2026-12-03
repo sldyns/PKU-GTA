@@ -7,8 +7,11 @@ import {CampusMap} from './map.js';
 import {FrameBudget} from './frame-budget.js';
 const $=id=>document.getElementById(id),scene=$('scene'),dialog=$('pause'),keys=new Set();
 const state={labels:false,time:0,escalatorTime:0,hour:10.5,season:1,weather:0,selected:0,isolate:0,explode:0,selection:[0,0,0,0],contact:true,detailLOD:true,mapClarity:true,distantDetail:false,vegetation:true,people:true,routeEdges:new Set(),highVisibilityBatch:true,walkView:'third',firstPerson:true};
+const query=new URLSearchParams(location.search);
+const initialPlace=Object.hasOwn(PLACES,query.get('start'))?query.get('start'):'gate';
 let engine,sim,map,vehicles,city,cityTask,frame=0,generation=0,last=null,lastHud=-Infinity,lastDistrict='',districtUntil=0,ready=false,drag=null;
 let nextGreeting=0,readyTime=0,pendingMotion=0,mouseLooking=false,mousePoint=null;
+let fullCampus=initialPlace!=='gate'||query.has('full'),regionalScene=null,pendingStart=null,layoutRequest=null;
 function wake(){if(ready&&!frame&&!document.hidden&&!dialog.open){last=null;frame=requestAnimationFrame(tick);}}
 const tower={x:152.4245,z:-71.395,label:'博雅塔'};
 const marks={...PLACES,tower};
@@ -109,6 +112,50 @@ function syncHud(force=false){
   map.draw($('radar'),sim);
 }
 function showFailure(err){console.error(err);ready=false;cancelAnimationFrame(frame);$('loading').hidden=false;$('hud').hidden=true;$('retry').hidden=false;report('校园未能载入。请使用支持 WebGL 2 的浏览器后重试。');}
+async function westScene(full){
+  const file=document.querySelector('meta[name="pku-game-region"]')?.content;
+  if(fullCampus||!file||!/^https?:$/.test(location.protocol)||typeof DecompressionStream!=='function')return null;
+  try{
+    const response=await fetch(new URL(file,document.baseURI));
+    if(!response.ok||!response.body)return null;
+    const packet=await new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
+    if(packet.sourceHash!==full.sourceHash)return null;
+    return {...packet,base:full.base,campus:full.campus};
+  }catch{return null;}
+}
+function fullScene(header){
+  if(header.meshes)return Promise.resolve(header);
+  if(!layoutRequest)layoutRequest=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src=new URL(header.layout,document.baseURI);
+    script.onload=()=>{
+      const data=globalThis.__PKU_RUNTIME_DATA;
+      const manifest=data?.['YY.SCENE_PACKAGE46'];
+      if(data)delete data['YY.SCENE_PACKAGE46'];
+      script.remove();
+      if(manifest?.sourceHash!==header.sourceHash){reject(Error('校园完整布局校验失败'));return;}
+      manifest.campus.walkAccess=header.campus.walkAccess;
+      YY.SCENE_PACKAGE46=manifest;
+      YY.ReflectionProbe?.registerScene?.(manifest,header.layoutHash);
+      resolve(manifest);
+    };
+    script.onerror=()=>{script.remove();reject(Error('校园完整布局载入失败'));};
+    document.head.append(script);
+  }).catch(error=>{layoutRequest=null;throw error;});
+  return layoutRequest;
+}
+function expandCampus(destination=null){
+  if(!regionalScene||!ready)return;
+  pendingStart=destination;fullCampus=true;regionalScene=null;ready=false;
+  resetInput();cancelAnimationFrame(frame);frame=0;lastCamera=null;cameraBlend=null;
+  if(document.pointerLockElement===scene)document.exitPointerLock();
+  if(dialog.open)dialog.close();
+  document.body.dataset.ready='expanding';$('hud').hidden=true;$('loading').hidden=false;
+  $('loading').querySelector('progress').value=0;report('正在装入其余校园…');
+  vehicles.dispose();city?.dispose();engine.gameScenery.dispose();engine.dispose();
+  engine=null;vehicles=null;city=null;
+  void boot();
+}
 function tick(now){
   if(!ready)return;
   try{
@@ -118,6 +165,10 @@ function tick(now){
     const down=(...codes)=>codes.some(c=>keys.has(c));
     const k={forward:Number(down('KeyW','ArrowUp'))-Number(down('KeyS','ArrowDown')),turn:Number(down('KeyD','ArrowRight'))-Number(down('KeyA','ArrowLeft')),run:down('ShiftLeft','ShiftRight'),lift:Number(down('KeyR'))-Number(down('KeyC'))};
     let rest=dt;while(rest>0){const step=Math.min(rest,1/40);sim.step(step,k);rest-=step;}
+    if(regionalScene){
+      const [x,z]=sim.position,[cx,cz]=regionalScene.region.center;
+      if(Math.hypot(x-cx,z-cz)>regionalScene.region.exit){expandCampus();return;}
+    }
     if(!motion.matches){state.time+=dt;state.escalatorTime+=dt;}
     state.hour=10.5+Math.floor(Math.min(570,sim.time/5))/60;
     sound.update(sim);syncHud();
@@ -152,15 +203,23 @@ function tick(now){
   }catch(e){showFailure(e);}
 }
 async function boot(){
-  const version=++generation;let warm,next,core;
+  const version=++generation;let warm,next,core,region;
   try{
     const Y=window.YY;
     if(!Y?.Engine||!Y?.WalkNetwork)throw Error('Incompatible campus runtime');
     $('loading').hidden=false;$('retry').hidden=true;
+    region=await westScene(Y.SCENE_PACKAGE46);
+    const manifest=region||await fullScene(Y.SCENE_PACKAGE46);
+    if(version!==generation)return;
     warm=Y.SceneCache46.warmup();
     next=new Y.Engine(scene,{deferPrograms:true,qualityPreset:'high'});engine=next;resize();
     next.compilePrograms(true,true);
-    const tasks=[next.loadMaterials(),Y.SceneCache46.load(next,(n,total)=>{if(version===generation){const pct=Math.min(99,Math.round(n/total*100));$('loading').querySelector('progress').value=pct;report('正在装入校园　'+pct+'%');}},warm),next.loadScan1119(),next.waitForPrograms(),next.loadAppearance?.(),Y.loadWalkSupport?.(),Actors.load(next)];
+    const tasks=[next.loadMaterials(),Y.SceneCache46.load(next,(n,total)=>{
+      if(version!==generation)return;
+      const pct=Math.min(99,Math.round(n/total*100));
+      $('loading').querySelector('progress').value=pct;
+      report((region?'正在装入西校门':'正在装入校园')+'　'+pct+'%');
+    },warm,manifest),region?null:next.loadScan1119(),next.waitForPrograms(),next.loadAppearance?.(),Y.loadWalkSupport?.(),Actors.load(next,!!region)];
     const results=await Promise.allSettled(tasks);
     core=results[6].value;
     if(version!==generation){core?.dispose();return;}
@@ -169,28 +228,34 @@ async function boot(){
     const w=Y.WalkNetwork.createWalker(Y.CAMPUS,campus,{clock:()=>performance.now(),immediate:()=>motion.matches});
     const previous=sim;
     sim=new Simulation(w,makeAirspace(Y,w));
-    if(!previous){
-      const start=new URLSearchParams(location.search).get('start');
-      if(start&&Object.hasOwn(PLACES,start))sim.travelTo(start);
-    }
+    if(!previous&&initialPlace!=='gate')sim.travelTo(initialPlace);
     if(previous){
       Object.assign(sim,{bike:previous.bike,heli:previous.heli,descent:previous.descent,boarding:previous.boarding,mode:previous.mode,time:previous.time,stamina:previous.stamina,jump:previous.jump,groundSpeed:previous.groundSpeed,health:previous.health,recoveries:previous.recoveries||0,cameraYaw:previous.cameraYaw,cameraPitch:previous.cameraPitch,bikeAim:previous.bikeAim});
       w.position=[...previous.walker.position];w.yaw=previous.walker.yaw;w.travel=previous.walker.travel;w.supportY=previous.walker.supportFloor();w.supportPoint=w.position;
     }
+    if(pendingStart){sim.travelTo(pendingStart);pendingStart=null;}
+    const previousMap=map;
     map=new CampusMap(Y.CAMPUS,campus);
+    if(previousMap)Object.assign(map,{pin:previousMap.pin,zoom:previousMap.zoom,pan:previousMap.pan});
     vehicles=core;city=null;cityTask=null;next.gameScenery=new Scenery(next);
     const actors=next.people=Y.Pedestrians46.create(next,campus,state);
     actors.draw=(vp,eye,pass)=>{next.gameScenery.batches?.draw(vp,eye,pass);if(core.crowd)actors.matches?.draw(vp,eye,pass);if(sim.mode==='heli'||sim.descent)city?.draw(vp,eye,pass);core.draw(vp,eye,sim,pass);};
-    ready=true;last=null;lastDistrict='';readyTime=performance.now();nextGreeting=readyTime+9000;
+    regionalScene=region;ready=true;last=null;lastDistrict='';readyTime=performance.now();nextGreeting=readyTime+9000;
     document.body.dataset.ready='true';$('loading').hidden=true;$('hud').hidden=false;syncHud(true);scene.focus({preventScroll:true});
     cancelAnimationFrame(frame);frame=requestAnimationFrame(tick);
     const current=()=>version===generation&&!next.disposed&&!next.gl.isContextLost();
     setTimeout(()=>{
       if(!current())return;
-      const scenery=next.gameScenery.loadDetails(current).catch(error=>console.warn('远景载入失败',error));
+      const scenery=next.gameScenery.loadDetails(current,region).catch(error=>console.warn('远景载入失败',error));
       void scenery.then(()=>current()&&core.loadDetails(actors,current).catch(error=>console.warn('行人与载具细节载入失败',error)));
     },250);
-  }catch(e){if(version===generation){core?.dispose();next?.gameScenery?.dispose();next?.dispose();engine=null;showFailure(e);}}finally{warm?.dispose();}
+  }catch(e){
+    if(version===generation){
+      core?.dispose();next?.gameScenery?.dispose();next?.dispose();engine=null;
+      if(region){fullCampus=true;void boot();}
+      else showFailure(e);
+    }
+  }finally{warm?.dispose();}
 }
 // Read-only telemetry for local verification and performance captures.
 Object.defineProperty(window,'PKUGTA',{get(){return ready?{mode:sim.mode,position:[...sim.position],heading:sim.heading,height:sim.descent?.y??sim.vehicle?.y??(sim.walker.supportHeight()+sim.jumpHeight),jumpHeight:sim.jumpHeight,jumping:!!sim.jump,sprinting:sim.mode==='bike'&&!!sim.bike.sprinting,stamina:sim.stamina,speed:sim.descent?.speed??sim.vehicle?.speed??0,airborne:!!(sim.descent||sim.vehicle?.airborne),canopy:sim.descent?.opening??0,bike:{x:sim.bike.x,z:sim.bike.z},heli:{x:sim.heli.x,z:sim.heli.z,y:sim.heli.y,returning:sim.heli.returning},sceneHash:YY.SCENE_PACKAGE46.sourceHash,renderedTriangles:engine.stats.drawnTriangles+(engine.gameScenery?.batches?.mainTriangles||0),quality:engine.qualityPreset,simulationSeconds:sim.time,readyTime,recoveries:sim.recoveries||0,actorTriangles:{...vehicles.counts},actorLod:{...vehicles.lod}}:null;}});
@@ -253,7 +318,11 @@ addEventListener('keydown',e=>{if(!ready||e.metaKey||e.ctrlKey||e.altKey||!bound
 });
 addEventListener('keyup',e=>keys.delete(e.code));dialog.addEventListener('cancel',e=>{e.preventDefault();menu();});
 for(const id of ['menu-button','radar-button','resume'])$(id).addEventListener('click',menu);
-for(const b of document.querySelectorAll('[data-start]'))b.addEventListener('click',()=>{if(sim.travelTo(b.dataset.start)){lastDistrict='';sim.say(PLACES[b.dataset.start].label,1.1);}menu();syncHud(true);});
+for(const b of document.querySelectorAll('[data-start]'))b.addEventListener('click',()=>{
+  const start=b.dataset.start;
+  if(regionalScene&&start!=='gate'){expandCampus(start);return;}
+  if(sim.travelTo(start)){lastDistrict='';sim.say(PLACES[start].label,1.1);}menu();syncHud(true);
+});
 for(const b of document.querySelectorAll('[data-key]')){
   b.addEventListener('pointerdown',e=>{e.preventDefault();sound.unlock();b.setPointerCapture(e.pointerId);keys.add(b.dataset.key);});
   b.addEventListener('lostpointercapture',()=>keys.delete(b.dataset.key));
