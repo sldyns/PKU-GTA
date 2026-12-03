@@ -1,5 +1,7 @@
 # PKU-GTA · 燕园自由行
 
+[在线试玩](https://sldyns.github.io/PKU-GTA/)
+
 基于 PKU-3D 校园的独立浏览器游戏。玩家扮演一名以彭于晏为形象参考的中国男大学生，穿拼色运动外套、深色长裤，背帆布双肩包。他从北京大学西门出发，可以走、跑、骑公路自行车，从东侧门旁的恬园草坪驾驶直升机，也可以从空中跳伞。地图、模型、贴图、解码器和人物动作均随仓库提供。游戏运行时使用本站资源。
 
 ## 本地试玩
@@ -47,4 +49,4 @@ PKU-3D 是校园建模来源。PKU-GTA 在 `campus/` 收录一份可分发构建
 
 ## 独立 GitHub Pages
 
-`.github/workflows/pages.yml` 在 main 上执行测试、校验校园素材、构建并上传本站。仓库发布后，Pages 构建源选择 GitHub Actions。网站使用相对路径，可以部署在 `/PKU-GTA/`，与 PKU-3D 分开发布。
+`.github/workflows/pages.yml` 在 main 上执行测试、校验校园素材并构建站点，再通过 GitHub Actions 发布到独立的 `/PKU-GTA/` 路径。站内资源使用相对路径。
