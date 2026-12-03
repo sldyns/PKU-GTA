@@ -103,6 +103,7 @@ export class Actors{
     }else if(map){g.texImage2D(g.TEXTURE_2D,0,fmt,g.RGBA,g.UNSIGNED_BYTE,map.image);g.generateMipmap(g.TEXTURE_2D);}
     else{g.texImage2D(g.TEXTURE_2D,0,fmt,1,1,0,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAX_LEVEL,0);}
     g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR_MIPMAP_LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.LINEAR);
+    if(map)this.engine.applyTextureAnisotropy?.(g.TEXTURE_2D);
     this.textures.set(key,t);return t;
   }
   addModel(name,asset){

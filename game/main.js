@@ -19,7 +19,7 @@ const distantSetting=$('distant-detail');
 try{state.distantDetail=localStorage.getItem('pku-gta.distant-detail')==='on';}catch{}
 function displayDistantSetting(){
   distantSetting.setAttribute('aria-pressed',String(state.distantDetail));
-  distantSetting.textContent='画质模式 · '+(state.distantDetail?'校园原版远景':'游戏优化');
+  distantSetting.textContent='远景细节 · '+(state.distantDetail?'校园原版':'游戏优化');
 }
 distantSetting.onclick=()=>{
   state.distantDetail=!state.distantDetail;
@@ -28,17 +28,18 @@ distantSetting.onclick=()=>{
 };
 displayDistantSetting();
 const frameBudget=new FrameBudget(devicePixelRatio||1);
-let dynamicResolution=true,resolutionChanged=false;
-try{dynamicResolution=localStorage.getItem('pku-gta.render-mode')!=='native';}catch{}
+const renderPreference='pku-gta.render-profile';
+let dynamicResolution=false,resolutionChanged=false;
+try{dynamicResolution=localStorage.getItem(renderPreference)==='dynamic';}catch{}
 const renderSetting=$('render-resolution');
 function displayResolution(){
   renderSetting.setAttribute('aria-pressed',String(dynamicResolution));
-  renderSetting.textContent='渲染精度 · '+(dynamicResolution?'动态':'原始');
+  renderSetting.textContent='渲染精度 · '+(dynamicResolution?'动态':'清晰');
 }
 renderSetting.onclick=()=>{
   dynamicResolution=!dynamicResolution;
   frameBudget.reset(devicePixelRatio||1);
-  try{localStorage.setItem('pku-gta.render-mode',dynamicResolution?'dynamic':'native');}catch{}
+  try{localStorage.setItem(renderPreference,dynamicResolution?'dynamic':'clear');}catch{}
   displayResolution();
   resolutionChanged=true;
 };

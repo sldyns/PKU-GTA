@@ -127,6 +127,43 @@ def libraries(bundle):
         "if(mainVisible.hasWater&&(use?refresh:": "if(mainVisible.hasWater&&(use||this.gameScenery?.mirror?.needs(camera,state)!==false)&&(use?refresh:",
         "this.draw(this.main,this.vp,camera.eye,0);": "if(shore)shore.primeLake(mainVisible); this.draw(this.main,this.vp,camera.eye,0); if(shore||!use)this.gameScenery?.mirror?.observe(camera,mainVisible);",
     }
+    # Sample the depth-reprojected capture in the actual water fragment. This
+    # keeps a single colour filter and skips a separate full-target warp/copy.
+    water_entry = "vec3 movingReflection(vec2 liveUV){"
+    direct_water = """vec2 shoreProject(vec4 point){return .5*point.xy/point.w+.5;}
+vec2 shoreAtDepth(vec4 rayNear,vec4 span,float depth,vec2 skyUV){
+ if(depth>=.999998)return skyUV;
+ float z=2.*depth-1.,den=span.z-z*span.w;
+ if(abs(den)<1.e-9)return skyUV;
+ vec4 hit=rayNear+span*((z*rayNear.w-rayNear.z)/den);
+ return hit.w>0.?shoreProject(hit):skyUV;
+}
+vec3 shoreReflection(vec2 liveUV){
+ vec4 rayFar=uProbeFromLive*vec4(liveUV*2.-1.,1.,1.);
+ vec2 skyUV=shoreProject(rayFar);
+ if(uProbeMode>4.5)return texture(uSpringStone,skyUV).rgb;
+ vec4 span=uProbeFromLive[2]*2.,rayNear=rayFar-span;
+ float first=texture(uCentennialCarving,skyUV).r;
+ vec2 sampleUV=shoreAtDepth(rayNear,span,first,skyUV);
+ vec2 delta=(sampleUV-skyUV)*vec2(textureSize(uCentennialCarving,0));
+ if(dot(delta,delta)>.5){
+  float next=texture(uCentennialCarving,sampleUV).r;
+  vec2 refined=shoreAtDepth(rayNear,span,next,skyUV);
+  float actual=texture(uCentennialCarving,refined).r;
+  if(abs(actual-next)<=abs(actual-first)+.000002)sampleUV=refined;
+ }
+ return texture(uSpringStone,sampleUV).rgb;
+}
+vec3 movingReflection(vec2 liveUV){
+ if(uProbeMode>3.5)return shoreReflection(liveUV);"""
+    if runtime.count(water_entry) == 1:
+        runtime = runtime.replace(water_entry, direct_water)
+        key = "if(use){\n  this.refVP=nextRefVP;this.probeMode="
+        mirror[key] = mirror[key].replace(
+            "shore.projection.present(tracker.live,nextRefVP,refresh,mainVisible);\n  this.refVP=nextRefVP;this.reflectionProbeActive=false;",
+            """this.refVP=nextRefVP;
+  this.probeMode=refresh?5:4;
+  this.probeFromLive=M.multiply(tracker.live.vp,M.inverse(nextRefVP));""")
     if all(runtime.count(key) == 1 for key in mirror):
         for key, replacement in mirror.items():
             runtime = runtime.replace(key, replacement)
@@ -342,10 +379,15 @@ def build():
                 shutil.copytree(src, out / name)
             else:
                 shutil.copyfile(src, out / name)
-        scripts = lock["scripts"][:-1] + ["assets/campus-runtime.js"]
+        def revision(path):
+            return f"{path}?v={digest(out / path)[:12]}"
+
+        # Pair the mutable entry points with this build on browser reload.
+        scripts = lock["scripts"][:-1] + [revision("assets/campus-runtime.js")]
         tags = "\n".join(f'<script defer src="./{p}"></script>' for p in scripts)
         template = (ROOT / "index.html").read_text()
-        (out / "index.html").write_text(template.replace("<!-- CAMPUS -->", tags))
+        entry = template.replace("./game/main.js", "./" + revision("game/main.js"))
+        (out / "index.html").write_text(entry.replace("<!-- CAMPUS -->", tags))
         shutil.copyfile(ROOT / "CREDITS.html", out / "CREDITS.html")
         (out / ".nojekyll").touch()
         dest = ROOT / "dist"
