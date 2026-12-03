@@ -58,7 +58,13 @@ def libraries(bundle):
     loader = "async function load(engine,onProgress=()=>{},prepared){\n  const m=Y.SCENE_PACKAGE46;"
     if runtime.count(loader) != 1:
         raise ValueError("Review the game region loader against the new campus runtime")
-    runtime = runtime.replace(loader, "async function load(engine,onProgress=()=>{},prepared,m=Y.SCENE_PACKAGE46){\n  ")
+    # Give the main view more time during background uploads. The native
+    # workers and byte verification still prepare the same scene.
+    begin = runtime.index(loader)
+    end = runtime.index("Y.SceneCache46={warmup,load", begin)
+    streaming = runtime[begin:end].replace(loader, "async function load(engine,onProgress=()=>{},prepared,m=Y.SCENE_PACKAGE46){\n  ")
+    streaming = streaming.replace("performance.now()-checkpoint>7", "performance.now()-checkpoint>(engine.gameBackgroundLoad?3:7)")
+    runtime = runtime[:begin] + streaming + runtime[end:]
     # The full mesh layout can arrive after the west gate packet. Keep the
     # native page recipe and resolve it against the full layout only on use.
     pages_start = "const P=Y.Engine.prototype,plans=((scene, pages) => {"
@@ -135,7 +141,10 @@ def libraries(bundle):
     if runtime.count(anchor) == 1:
         runtime = runtime.replace(anchor, "const optical=this.gameScenery?.select(b,context,result.count,stream)||" + anchor.split("=", 1)[1])
     hooks = {
-        "program(v,f,deferStatus=false){": """gameStaticProgram(rewrite,primary){
+        "program(v,f,deferStatus=false){": """gameScenePublished(manifest){
+ pickR5Prepare(this,manifest);this.preparedSceneComplete(manifest);
+ }
+ gameStaticProgram(rewrite,primary){
  const src=typeof pickR5Sources==='undefined'?null:pickR5Sources.get((primary&&this.primaryOpaque?this.primaryOpaque:this.main).p);
  return src?this.program(rewrite(src.vertex),src.fragment):null;
  }

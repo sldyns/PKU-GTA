@@ -6,11 +6,11 @@ import hashlib
 import json
 import struct
 
-# Reuse the authored west gate and bridge at full detail. The outer band
-# remains available while a trip outside the starter area is prepared.
+# Reuse the authored west gate and bridge at full detail. Begin streaming the
+# rest of the campus well before the outer edge of this area.
 WEST_XZ = (-459.5, -145.65)
 WEST_RADIUS = 175
-WEST_EXIT = 128
+WEST_PREFETCH = 64
 
 
 def encode(value):
@@ -121,6 +121,11 @@ def build_west(source: Path, target: Path, lod_source=None):
     for order, b in sorted(enumerate(m["buckets"]), key=lambda item: item[1]["spatial"]["chunk"]):
         spatial = chunks.read(b["spatial"], 4)
         rows = near_indices(spatial, WEST_XZ, WEST_RADIUS)
+        if not rows and b["count"] == 1 and b["key"].startswith("water-"):
+            # Preserve the shared map's water surfaces throughout the walk.
+            data = chunks.read(b["data"], 4)
+            if struct.unpack_from("<f", data, 80)[0] == 4:
+                rows = [0]
         if rows:
             selected.append((order, b, rows))
     selected.sort()
@@ -170,7 +175,7 @@ def build_west(source: Path, target: Path, lod_source=None):
         "atlas": m["atlas"],
         "stats": {"instances": instances, "triangles": triangles},
         "packedStats": {"compressedBytes": total},
-        "region": {"center": WEST_XZ, "exit": WEST_EXIT},
+        "region": {"center": WEST_XZ, "radius": WEST_RADIUS, "prefetch": WEST_PREFETCH},
         "meshes": meshes,
         "buckets": buckets,
         "chunks": packed.chunks,

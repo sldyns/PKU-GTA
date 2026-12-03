@@ -1,3 +1,4 @@
+import {stageCampus,releaseCampus,installCampus,campusPreview} from './campus-stream.js';
 import {Simulation,makeAirspace,PLACES} from './simulation.js';
 import {Scenery} from './scenery.js';
 import {Surroundings} from './surroundings.js';
@@ -11,7 +12,8 @@ const query=new URLSearchParams(location.search);
 const initialPlace=Object.hasOwn(PLACES,query.get('start'))?query.get('start'):'gate';
 let engine,sim,map,vehicles,city,cityTask,frame=0,generation=0,last=null,lastHud=-Infinity,lastDistrict='',districtUntil=0,ready=false,drag=null;
 let nextGreeting=0,readyTime=0,pendingMotion=0,mouseLooking=false,mousePoint=null;
-let fullCampus=initialPlace!=='gate'||query.has('full'),regionalScene=null,pendingStart=null,layoutRequest=null;
+let fullCampus=initialPlace!=='gate'||query.has('full'),regionalScene=null,layoutRequest=null;
+let preview=null,expansion=null,expandAfter=0;
 function wake(){if(ready&&!frame&&!document.hidden&&!dialog.open){last=null;frame=requestAnimationFrame(tick);}}
 const tower={x:152.4245,z:-71.395,label:'博雅塔'};
 const marks={...PLACES,tower};
@@ -144,17 +146,33 @@ function fullScene(header){
   }).catch(error=>{layoutRequest=null;throw error;});
   return layoutRequest;
 }
-function expandCampus(destination=null){
-  if(!regionalScene||!ready)return;
-  pendingStart=destination;fullCampus=true;regionalScene=null;ready=false;
-  resetInput();cancelAnimationFrame(frame);frame=0;lastCamera=null;cameraBlend=null;
-  if(document.pointerLockElement===scene)document.exitPointerLock();
-  if(dialog.open)dialog.close();
-  document.body.dataset.ready='expanding';$('hud').hidden=true;$('loading').hidden=false;
-  $('loading').querySelector('progress').value=0;report('正在装入其余校园…');
-  vehicles.dispose();city?.dispose();engine.gameScenery.dispose();engine.dispose();
-  engine=null;vehicles=null;city=null;
-  void boot();
+function expandCampus(){
+  if(!ready||!regionalScene||expansion||performance.now()<expandAfter)return;
+  const current=engine,job=expansion={stage:null};
+  const active=()=>engine===current&&!current.disposed&&ready&&expansion===job;
+  void (async()=>{
+    try{
+      const manifest=await fullScene(YY.SCENE_PACKAGE46);
+      if(!active())return;
+      const stage=job.stage=stageCampus(current);
+      await YY.SceneCache46.load(stage,undefined,undefined,manifest);
+      if(!active())return;
+      const old=current.gameScenery,scenery=new Scenery(current);
+      installCampus(current,stage,manifest);
+      current.gameScenery=scenery;
+      old.mirror.resetCapture();
+      old.dispose();
+      preview?.dispose();preview=null;
+      regionalScene=null;fullCampus=true;
+      void scenery.loadDetails(()=>engine===current&&!current.disposed).catch(error=>console.warn('远景载入失败',error));
+      void current.loadScan1119().catch(error=>console.warn('局部贴图载入失败',error));
+    }catch(error){
+      if(active()){expandAfter=performance.now()+8000;console.warn('校园细节会重新尝试载入',error);}
+    }finally{
+      releaseCampus(job.stage);
+      if(expansion===job)expansion=null;
+    }
+  })();
 }
 function tick(now){
   if(!ready)return;
@@ -167,7 +185,7 @@ function tick(now){
     let rest=dt;while(rest>0){const step=Math.min(rest,1/40);sim.step(step,k);rest-=step;}
     if(regionalScene){
       const [x,z]=sim.position,[cx,cz]=regionalScene.region.center;
-      if(Math.hypot(x-cx,z-cz)>regionalScene.region.exit){expandCampus();return;}
+      if(Math.hypot(x-cx,z-cz)>regionalScene.region.prefetch)expandCampus();
     }
     if(!motion.matches){state.time+=dt;state.escalatorTime+=dt;}
     state.hour=10.5+Math.floor(Math.min(570,sim.time/5))/60;
@@ -219,7 +237,7 @@ async function boot(){
       const pct=Math.min(99,Math.round(n/total*100));
       $('loading').querySelector('progress').value=pct;
       report((region?'正在装入西校门':'正在装入校园')+'　'+pct+'%');
-    },warm,manifest),region?null:next.loadScan1119(),next.waitForPrograms(),next.loadAppearance?.(),Y.loadWalkSupport?.(),Actors.load(next,!!region)];
+    },warm,manifest),region?null:next.loadScan1119(),next.waitForPrograms(),next.loadAppearance?.(),Y.loadWalkSupport?.(),Actors.load(next)];
     const results=await Promise.allSettled(tasks);
     core=results[6].value;
     if(version!==generation){core?.dispose();return;}
@@ -233,24 +251,25 @@ async function boot(){
       Object.assign(sim,{bike:previous.bike,heli:previous.heli,descent:previous.descent,boarding:previous.boarding,mode:previous.mode,time:previous.time,stamina:previous.stamina,jump:previous.jump,groundSpeed:previous.groundSpeed,health:previous.health,recoveries:previous.recoveries||0,cameraYaw:previous.cameraYaw,cameraPitch:previous.cameraPitch,bikeAim:previous.bikeAim});
       w.position=[...previous.walker.position];w.yaw=previous.walker.yaw;w.travel=previous.walker.travel;w.supportY=previous.walker.supportFloor();w.supportPoint=w.position;
     }
-    if(pendingStart){sim.travelTo(pendingStart);pendingStart=null;}
     const previousMap=map;
     map=new CampusMap(Y.CAMPUS,campus);
     if(previousMap)Object.assign(map,{pin:previousMap.pin,zoom:previousMap.zoom,pan:previousMap.pan});
-    vehicles=core;city=null;cityTask=null;next.gameScenery=new Scenery(next);
+    vehicles=core;city=null;cityTask=null;const sceneryAtBoot=next.gameScenery=new Scenery(next);
+    preview=region?campusPreview(next,w,region.region):null;
     const actors=next.people=Y.Pedestrians46.create(next,campus,state);
-    actors.draw=(vp,eye,pass)=>{next.gameScenery.batches?.draw(vp,eye,pass);if(core.crowd)actors.matches?.draw(vp,eye,pass);if(sim.mode==='heli'||sim.descent)city?.draw(vp,eye,pass);core.draw(vp,eye,sim,pass);};
+    actors.draw=(vp,eye,pass)=>{preview?.draw(vp,eye,pass);next.gameScenery.batches?.draw(vp,eye,pass);if(core.crowd)actors.matches?.draw(vp,eye,pass);if(sim.mode==='heli'||sim.descent)city?.draw(vp,eye,pass);core.draw(vp,eye,sim,pass);};
     regionalScene=region;ready=true;last=null;lastDistrict='';readyTime=performance.now();nextGreeting=readyTime+9000;
     document.body.dataset.ready='true';$('loading').hidden=true;$('hud').hidden=false;syncHud(true);scene.focus({preventScroll:true});
     cancelAnimationFrame(frame);frame=requestAnimationFrame(tick);
     const current=()=>version===generation&&!next.disposed&&!next.gl.isContextLost();
     setTimeout(()=>{
       if(!current())return;
-      const scenery=next.gameScenery.loadDetails(current,region).catch(error=>console.warn('远景载入失败',error));
+      const scenery=sceneryAtBoot.loadDetails(()=>current()&&next.gameScenery===sceneryAtBoot,region).catch(error=>console.warn('远景载入失败',error));
       void scenery.then(()=>current()&&core.loadDetails(actors,current).catch(error=>console.warn('行人与载具细节载入失败',error)));
     },250);
   }catch(e){
     if(version===generation){
+      preview?.dispose();preview=null;
       core?.dispose();next?.gameScenery?.dispose();next?.dispose();engine=null;
       if(region){fullCampus=true;void boot();}
       else showFailure(e);
@@ -260,7 +279,7 @@ async function boot(){
 // Read-only telemetry for local verification and performance captures.
 Object.defineProperty(window,'PKUGTA',{get(){return ready?{mode:sim.mode,position:[...sim.position],heading:sim.heading,height:sim.descent?.y??sim.vehicle?.y??(sim.walker.supportHeight()+sim.jumpHeight),jumpHeight:sim.jumpHeight,jumping:!!sim.jump,sprinting:sim.mode==='bike'&&!!sim.bike.sprinting,stamina:sim.stamina,speed:sim.descent?.speed??sim.vehicle?.speed??0,airborne:!!(sim.descent||sim.vehicle?.airborne),canopy:sim.descent?.opening??0,bike:{x:sim.bike.x,z:sim.bike.z},heli:{x:sim.heli.x,z:sim.heli.z,y:sim.heli.y,returning:sim.heli.returning},sceneHash:YY.SCENE_PACKAGE46.sourceHash,renderedTriangles:engine.stats.drawnTriangles+(engine.gameScenery?.batches?.mainTriangles||0),quality:engine.qualityPreset,simulationSeconds:sim.time,readyTime,recoveries:sim.recoveries||0,actorTriangles:{...vehicles.counts},actorLod:{...vehicles.lod}}:null;}});
 addEventListener('resize',resize);addEventListener('blur',resetInput);document.addEventListener('visibilitychange',()=>{resetInput();if(document.hidden){cancelAnimationFrame(frame);frame=0;}else wake();});
-scene.addEventListener('webglcontextlost',e=>{e.preventDefault();generation++;ready=false;document.body.dataset.ready='recovering';resetInput();cancelAnimationFrame(frame);if(dialog.open)dialog.close();$('loading').hidden=false;$('hud').hidden=true;report('正在恢复校园画面…');vehicles?.dispose();city?.dispose();engine?.gameScenery?.dispose();engine?.dispose();engine=null;});
+scene.addEventListener('webglcontextlost',e=>{e.preventDefault();generation++;ready=false;document.body.dataset.ready='recovering';resetInput();cancelAnimationFrame(frame);if(dialog.open)dialog.close();$('loading').hidden=false;$('hud').hidden=true;report('正在恢复校园画面…');const job=expansion;expansion=null;releaseCampus(job?.stage);preview?.dispose();preview=null;vehicles?.dispose();city?.dispose();engine?.gameScenery?.dispose();engine?.dispose();engine=null;});
 scene.addEventListener('webglcontextrestored',boot);
 scene.addEventListener('pointerdown',e=>{
   if(!ready||drag||dialog.open||e.button!==0)return;
@@ -320,8 +339,11 @@ addEventListener('keyup',e=>keys.delete(e.code));dialog.addEventListener('cancel
 for(const id of ['menu-button','radar-button','resume'])$(id).addEventListener('click',menu);
 for(const b of document.querySelectorAll('[data-start]'))b.addEventListener('click',()=>{
   const start=b.dataset.start;
-  if(regionalScene&&start!=='gate'){expandCampus(start);return;}
-  if(sim.travelTo(start)){lastDistrict='';sim.say(PLACES[start].label,1.1);}menu();syncHud(true);
+  if(sim.travelTo(start)){
+    lastDistrict='';sim.say(PLACES[start].label,1.1);
+    if(start!=='gate')expandCampus();
+  }
+  menu();syncHud(true);
 });
 for(const b of document.querySelectorAll('[data-key]')){
   b.addEventListener('pointerdown',e=>{e.preventDefault();sound.unlock();b.setPointerCapture(e.pointerId);keys.add(b.dataset.key);});

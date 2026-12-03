@@ -80,9 +80,9 @@ function attribute(g,name,size,count){
   return array;
 }
 export class Actors{
-  static async load(engine,regional=false){
+  static async load(engine){
     const [models,run]=await Promise.all([
-      loadModels(regional?['student','bike0']:['student','bike0','heli0','canopy']),
+      loadModels(['student','bike0','heli0','canopy']),
       fetch(new URL('run.json',base)).then(r=>{if(!r.ok)throw Error('跑步动作载入失败');return r.json();}),
     ]);
     if(engine.disposed||engine.gl.isContextLost())throw Error('角色载入已中断');
@@ -96,9 +96,8 @@ export class Actors{
   }
   async loadDetails(layer,current){
     const crowdNames=['visitor','classmate','athlete'];
-    const vehicles=this.models.heli0?['bike1','bike2','heli1','heli2']:['bike1','bike2'];
     const [models,indices]=await Promise.all([
-      loadModels([...vehicles,...crowdNames]),
+      loadModels(['bike1','bike2','heli1','heli2',...crowdNames]),
       fetch(new URL('crowd-lod.bin',base)).then(r=>{if(!r.ok)throw Error('行人远景模型载入失败');return r.arrayBuffer();}),
     ]);
     for(const [name,model] of Object.entries(models)){
@@ -224,7 +223,7 @@ export class Actors{
     this.crowd?.draw(vp,eye,sim,pass);
     for(const v of [sim.bike,sim.heli]){
       if(Math.hypot(v.x-eye[0],v.z-eye[2])>(v.type==='bike'?300:1900))continue;
-      const m=this.choose(v,eye);if(!m)continue;
+      const m=this.choose(v,eye);
       this.poseVehicle(m,v);active.push({m,x:v.x,y:v.y,z:v.z,yaw:v.yaw,pitch:v.pitch,bank:v.bank,heli:v.type==='heli',ground:v.type==='bike'});
     }
     {
