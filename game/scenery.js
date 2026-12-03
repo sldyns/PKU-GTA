@@ -91,14 +91,14 @@ export class Scenery{
     const fineRelief=adaptive&&!option.leaves&&!option.tree&&b.count===1&&b.vertexCount>=18000&&option.midError*scale<=.025;
     const smallOrnament=adaptive&&b.count>1&&scale<=.15&&!option.leaves&&!option.tree;
     const localTier=fineRelief||smallOrnament;
-    const midFloor=localTier?3.5:option.leaves?55:32;
-    const farFloor=localTier?(smallOrnament?8:25):option.leaves?160:95;
-    const mid=Math.max(midFloor,option.midError*scale*focal*(localTier?2.2:1),option.tree?option.reach*focal/230:0);
+    const midFloor=localTier?3.5:option.leaves?40:24;
+    const farFloor=localTier?(smallOrnament?8:25):option.leaves?120:70;
+    const mid=Math.max(midFloor,option.midError*scale*focal*(localTier?2.2:1),option.tree?option.reach*focal/270:0);
     const trunkView=adaptive&&option.distantTrunk;
     const farView=trunkView||option.far;
-    const far=Math.max(mid+(localTier?4:28),farFloor,
+    const far=Math.max(mid+(localTier?4:22),farFloor,
       (trunkView?option.trunkError*.7:option.farError*(localTier?1.4:1/1.4))*scale*focal,
-      option.tree?option.reach*focal/95:0);
+      option.tree?option.reach*focal/115:0);
     const boxDistance=dx*dx+dy*dy+dz*dz;
     if(boxDistance>far*far)return [{b:farView,count}];
     // For a single item the spatial box is already specific to the surface.

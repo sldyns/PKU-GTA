@@ -49,10 +49,14 @@ test('approaching a campus mesh restores the medium tier then the original geome
   const scenery=Object.assign(Object.create(Scenery.prototype),{records,byBucket:new WeakMap(),views:[],buffer:{}});
   const data=new Float32Array(28);data[0]=data[5]=data[10]=data[15]=1;
   const mesh={resource:{hash},count:1,primaryOpaque:true,data,spatial:[0,0,0,1,0]};
-  const select=z=>scenery.select(mesh,{slot:0,state:{},lodEye:[0,0,z],focal:1},1,{data,used:0});
-  assert.equal(select(2000)[0].b.vertexCount,entry[5]);
-  assert.equal(select(55)[0].b.vertexCount,entry[1]);
-  assert.equal(select(5),null);
+  const select=(bucket,z)=>scenery.select(bucket,{slot:0,state:{},lodEye:[0,0,z],focal:1},1,{data,used:0});
+  assert.equal(select(mesh,72)[0].b.vertexCount,entry[5]);
+  assert.equal(select(mesh,26)[0].b.vertexCount,entry[1]);
+  assert.equal(select(mesh,25),null);
+  const crown={...mesh,uniformMaterial:45,qualityKey:'leaves'};
+  assert.equal(select(crown,122)[0].b.vertexCount,entry[5]);
+  assert.equal(select(crown,42)[0].b.vertexCount,entry[1]);
+  assert.equal(select(crown,41),null);
 });
 
 test('the offline distance meshes address valid source indices and district rows',()=>{

@@ -66,7 +66,7 @@ export class Districts{
     [p.x,p.y,p.z]=x;p.focal=focal;
     for(let i=0;i<this.groups.length;i++){
       const {box:b,error}=this.groups[i],dx=Math.max(b[0]-p.x,p.x-b[3],0),dy=Math.max(b[1]-p.y,p.y-b[4],0),dz=Math.max(b[2]-p.z,p.z-b[5],0);
-      const cutoff=Math.max(50,error*focal);
+      const cutoff=Math.max(40,error*focal);
       p.flags[i]=dx*dx+dy*dy+dz*dz>cutoff*cutoff;
     }
     return p.flags;
