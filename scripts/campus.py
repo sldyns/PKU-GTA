@@ -111,6 +111,16 @@ def libraries(bundle):
         runtime = runtime.replace(routing, """const alumniRoad=primary&&b.qualityKey==='roads-pond-ground-cut-5'&&
      Math.abs(eye[0]+412)<55&&Math.abs(eye[2]+145)<45;
     const next=alumniRoad?p:water&&b.waterMaterial""")
+    # The stone path owns ties where the mapped paths cross asphalt. Apply
+    # the same depth bias to its depth prepass, colour, pick and mirror draws.
+    draw_start = "   const pending=cached.pendingDrawBindings;"
+    draw_end = "   if(b.escalatorTreads)g.useProgram(active.p);"
+    if runtime.count(draw_start) != 1 or runtime.count(draw_end) != 1:
+        raise ValueError("Review the campus paving draw boundaries")
+    runtime = runtime.replace(draw_start, """   const raisedPath=pass!==2&&b.qualityKey==='footpaths-pond-ground-cut-6';
+   if(raisedPath){g.enable(g.POLYGON_OFFSET_FILL);g.polygonOffset(0,-4);}
+""" + draw_start)
+    runtime = runtime.replace(draw_end, "   if(raisedPath)g.disable(g.POLYGON_OFFSET_FILL);\n" + draw_end)
     # Keep the competition's measured hand/foot targets. The game supplies the
     # skinned people, while balls, nets, goals and scoreboard logic stay upstream.
     sports_hooks = {

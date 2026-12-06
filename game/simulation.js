@@ -283,6 +283,7 @@ export class Simulation {
     const j=this.descent,w=this.walker;
     j.elapsed+=dt;j.opening=clamp((j.elapsed-.13)/.72,0,1);
     const flare=k.forward<0;
+    j.flare=(j.flare||0)+(Number(flare)-(j.flare||0))*(-Math.expm1(-5*dt));
     j.speed+=((flare?1.15:k.forward?10:5.4)-j.speed)*(-Math.expm1(-1.9*dt));
     j.vertical+=((-10+ j.opening*(flare?8.05:6.7))-j.vertical)*(-Math.expm1(-3*dt));
     j.bank+=(k.turn*.25-j.bank)*(-Math.expm1(-4*dt));

@@ -51,6 +51,13 @@ export class Scenery{
   }
   prepare(b){
     if(this.byBucket.has(b))return this.byBucket.get(b);
+    // These meshes meet or overlap at centimetre scale. Independent index
+    // simplification can span a shoreline or pull the map through its grass.
+    const key=b.qualityKey||'';
+    if(key.includes('-pond-ground-cut-')||/^(?:ground-plate|geographic-basemap|campus-land|mapped-green|lawn-|roads-|footpaths-|road-plazas|water-edge)/.test(key)){
+      this.byBucket.set(b,null);
+      return null;
+    }
     const r=b.resource,entry=this.records[r.hash];
     let choice=null;
     const leaves=b.uniformMaterial===45&&/leaves|crown/.test(b.qualityKey||'');

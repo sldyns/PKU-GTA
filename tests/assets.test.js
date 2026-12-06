@@ -32,6 +32,9 @@ test('sprinting uses a looped capture targeting the actual player skeleton',()=>
 test('parachute bundles a multi-panel canopy and suspension lines',()=>{
   const asset=gltf('canopy');
   const names=asset.materials.map(m=>m.name);
+  for(const side of ['left','right']){
+    for(const part of ['toggle_','brake_line_'])assert.ok(asset.nodes.some(node=>node.name===part+side&&node.children?.length));
+  }
   for(const finish of ['Saffron ripstop','Petrol ripstop','Braided cord'])assert.ok(names.includes(finish));
 });
 test('EC135 textures are available offline at every level of detail',()=>{

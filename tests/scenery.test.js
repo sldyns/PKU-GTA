@@ -87,6 +87,17 @@ test('the offline distance meshes address valid source indices and district rows
 });
 
 
+test('layered terrain retains original indices through detail transitions',()=>{
+  const catalog=JSON.parse(readFileSync(new URL('../art/scenery/terrain.json',import.meta.url)));
+  const scenery=Object.create(Scenery.prototype);
+  scenery.byBucket=new WeakMap();
+  for(const qualityKey of Object.keys(catalog.meshes)){
+    const bucket={qualityKey};
+    assert.equal(scenery.prepare(bucket),null);
+    assert.ok(scenery.byBucket.has(bucket));
+  }
+});
+
 test('terrain keeps crossing triangles, original index order, and the partial final leaf',()=>{
   const bucket={resource:{hash:'mesh'},count:1,vertexCount:21,data:new Float32Array(28)};
   const meshes={land:{hash:'mesh',count:21,boxes:[

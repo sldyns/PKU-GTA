@@ -1,3 +1,4 @@
+import {brakeGrip,brakeGuideY,brakePull} from './grips.js';
 import {GLTFLoader,KTX2Loader,MeshoptDecoder,Matrix4,Quaternion,Vector3,Euler} from './vendor/actors.js';
 import {Crowd} from './crowd.js';
 import {ActorShadow} from './actor-shadow.js';
@@ -9,7 +10,11 @@ async function loadModels(names){
   ktx.workerConfig={};
   try{
     const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx);
-    const entries=await Promise.all(names.map(async name=>[name,await loader.loadAsync(new URL(name+'.glb',base).href)]));
+    const entries=await Promise.all(names.map(async name=>{
+      const url=new URL(name+'.glb',base);
+      if(name==='canopy')url.search=new URL(import.meta.url).search;
+      return [name,await loader.loadAsync(url.href)];
+    }));
     return Object.fromEntries(entries);
   }finally{ktx.dispose();}
 }
@@ -113,7 +118,7 @@ export class Actors{
   constructor(engine){
     this.engine=engine;this.gl=engine.gl;const g=this.gl;this.program=program(g);
     this.u=Object.fromEntries(('vp model partMatrix garment lightVP bindMatrix bindInverse skin shadowPass palette sun floorY albedo normalMap roughMap shade tint eye opacity roughness metalness hasNormal hdr cutout').split(' ').map(k=>[k,g.getUniformLocation(this.program,k)]));
-    this.models={};this.textures=new Map();this.resources=[];this.lastTime=-1;this.placement=new Matrix4();this.combined=new Matrix4();this.p=new Vector3();this.q=new Quaternion();this.euler=new Euler();this.scale=new Vector3(1,1,1);
+    this.models={};this.textures=new Map();this.resources=[];this.lastTime=-1;this.placement=new Matrix4();this.combined=new Matrix4();this.p=new Vector3();this.q=new Quaternion();this.euler=new Euler();this.scale=new Vector3(1,1,1);this.openingOffset=new Vector3();
     const makePalette=()=>{const palette=g.createTexture();g.bindTexture(g.TEXTURE_2D,palette);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
     g.texImage2D(g.TEXTURE_2D,0,g.RGBA32F,4,80,0,g.RGBA,g.FLOAT,null);return palette;};
     this.palette=makePalette();
@@ -157,7 +162,17 @@ export class Actors{
   update(sim){
     if(this.lastTime===sim.time)return;
     const dt=Math.min(.16,Math.max(0,sim.time-this.lastTime));this.lastTime=sim.time;
-    this.player.update(sim,dt);
+    this.poseVehicle(this.models.bike0,sim.bike);
+    if(sim.descent){
+      const canopy=this.models.canopy;
+      for(const [name,side] of [['left',1],['right',-1]]){
+        const pull=brakePull(sim.descent,side);
+        canopy.parts['toggle_'+name].position.y=brakeGrip.y-pull;
+        canopy.parts['brake_line_'+name].scale.y=1+pull/(brakeGuideY-brakeGrip.y-brakeGrip.loopHeight);
+      }
+      canopy.root.updateMatrixWorld(true);
+    }
+    this.player.update(sim,dt,this.models.bike0.parts.handlebar);
     const g=this.gl,s=this.models.student.list[0].o.skeleton;s.update();g.activeTexture(g.TEXTURE4);g.bindTexture(g.TEXTURE_2D,this.palette);g.texSubImage2D(g.TEXTURE_2D,0,0,0,4,s.bones.length,g.RGBA,g.FLOAT,s.boneMatrices);
   }
   poseVehicle(model,v){
@@ -188,7 +203,7 @@ export class Actors{
     this.scale.set(1,1,1);
     if(opening!==undefined){
       this.scale.set(.075+.925*opening,.06+.94*opening,.12+.88*opening);
-      this.p.y+=(1-this.scale.y)*1.48;
+      this.p.add(this.openingOffset.set(0,(1-this.scale.y)*1.48,0).applyQuaternion(this.q));
     }
     this.placement.compose(this.p,this.q,this.scale);
   }

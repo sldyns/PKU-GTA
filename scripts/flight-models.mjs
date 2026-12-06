@@ -1,6 +1,7 @@
 // Original game assets. Static pieces sharing a finish are batched around each moving pivot.
 import {writeFile} from 'node:fs/promises';
 import * as T from 'three';
+import {brakeGrip,brakeGuideY} from '../game/grips.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 
@@ -61,8 +62,16 @@ function chute(){
     }
   }
   for(const s of [-1,1]){
+    const name=s>0?'left':'right',x=s*brakeGrip.x;
+    const toggle=group('toggle_'+name,root);
+    toggle.position.set(x,brakeGrip.y,brakeGrip.z);
+    const a=[-brakeGrip.halfWidth,0,0],b=[brakeGrip.halfWidth,0,0],tip=[0,brakeGrip.loopHeight,0];
+    beam(toggle,a,b,.013,fabric);beam(toggle,a,tip,.009,fabric);beam(toggle,b,tip,.009,fabric);
+    const cord=group('brake_line_'+name,root);
+    cord.position.set(s*.85,brakeGuideY,.05+(.79-.5)*.64);
+    beam(cord,[0,0,0],[x-cord.position.x,brakeGrip.y+brakeGrip.loopHeight-brakeGuideY,brakeGrip.z-cord.position.z],.006,line,5);
     for(const v of [.16,.79]){
-      const riser=[s*.28,1.56,.07+(v-.5)*.13],junction=[s*.85,2.51,.05+(v-.5)*.64];
+      const riser=[s*.146,1.43,.024+(v-.5)*.13],junction=[s*.85,2.51,.05+(v-.5)*.64];
       beam(root,riser,junction,.014,ink,5);
       for(const span of [.17,.40,.64,.86,1])beam(root,junction,foil((1+s*span)/2,v,false),.009,line,4);
     }
