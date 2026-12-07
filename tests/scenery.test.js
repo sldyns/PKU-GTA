@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {Occlusion} from '../game/occlusion.js';
 import {GameMirror} from '../game/mirror.js';
+import {Actors} from '../game/actors.js';
 import {shoreWindow} from '../game/shore-reflection.js';
 import {TerrainRanges} from '../game/terrain.js';
 import {Scenery} from '../game/scenery.js';
@@ -152,4 +153,23 @@ test('a moving flight camera can reuse a reflection through small FOV changes',(
   assert.equal(m.sceneKey(changed,s),key);
   assert.equal(m.refresh(changed,{time:12.2},live,key,false),false);
   assert.ok(m.refresh({...camera,fov:1.4},{time:12.2},live,key,false));
+});
+
+test('ground shadow masks stay separate on foot and combine while riding',()=>{
+  const bike={ground:true,x:0,z:0},person={ground:true,x:1,z:0};
+  const gl={isEnabled:()=>false,disable(){},enable(){},bindVertexArray(){},activeTexture(){}};
+  const receivers=[];
+  const actors=Object.assign(Object.create(Actors.prototype),{
+    engine:{lighting:{direct:1}},gl,update(){},bind(){},
+    visibleActors:()=>[bike,person],
+    shadow:{receivers,prepareGround(actors,casters,walker,index){receivers.push({casters,index});}}
+  });
+  const eye=[0,2,0];
+  actors.prepareMain(null,eye,{mode:'foot'});
+  assert.deepEqual(receivers,[{casters:[bike],index:0},{casters:[person],index:1}]);
+  actors.prepareMain(null,eye,{mode:'bike'});
+  assert.deepEqual(receivers,[{casters:[bike,person],index:0}]);
+  actors.engine.lighting.direct=0;
+  actors.prepareMain(null,eye,{mode:'foot'});
+  assert.deepEqual(receivers,[]);
 });

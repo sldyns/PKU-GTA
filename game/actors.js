@@ -118,6 +118,8 @@ export class Actors{
   constructor(engine){
     this.engine=engine;this.gl=engine.gl;const g=this.gl;this.program=program(g);
     this.u=Object.fromEntries(('vp model partMatrix garment lightVP bindMatrix bindInverse skin shadowPass palette sun floorY albedo normalMap roughMap shade tint eye opacity roughness metalness hasNormal hdr cutout').split(' ').map(k=>[k,g.getUniformLocation(this.program,k)]));
+    g.useProgram(this.program);
+    for(const [unit,name] of ['shade','albedo','normalMap','roughMap','palette'].entries())g.uniform1i(this.u[name],unit);
     this.models={};this.textures=new Map();this.resources=[];this.lastTime=-1;this.placement=new Matrix4();this.combined=new Matrix4();this.p=new Vector3();this.q=new Quaternion();this.euler=new Euler();this.scale=new Vector3(1,1,1);this.openingOffset=new Vector3();
     const makePalette=()=>{const palette=g.createTexture();g.bindTexture(g.TEXTURE_2D,palette);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.NEAREST);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.NEAREST);
     g.texImage2D(g.TEXTURE_2D,0,g.RGBA32F,4,80,0,g.RGBA,g.FLOAT,null);return palette;};
@@ -232,10 +234,8 @@ export class Actors{
       if(!shadow&&part.glass){g.disable(g.BLEND);g.depthMask(true);}
     }
   }
-  draw(vp,eye,sim,pass){
-    const g=this.gl,e=this.engine,u=this.u;this.update(sim);
-    const active=[];
-    this.crowd?.draw(vp,eye,sim,pass);
+  visibleActors(vp,eye,sim,pass){
+    const e=this.engine,active=[];
     for(const v of [sim.bike,sim.heli]){
       if(Math.hypot(v.x-eye[0],v.z-eye[2])>(v.type==='bike'?300:1900))continue;
       const m=this.choose(v,eye);
@@ -249,22 +249,42 @@ export class Actors{
     }
     // Include the projected ground shadow when rejecting an entire actor group.
     const planes=window.YY.M.frustum(vp);
-    const visible=active.filter(v=>{
+    return active.filter(v=>{
       const radius=v.m===this.models.student||v.m===this.models.visitor?2:v.m===this.models['bike'+this.lod.bike]?2:8;
       const extra=pass===0&&v.ground?radius/Math.max(e.sun[1],.25):0;
       return planes.every(p=>p[0]*v.x+p[1]*(v.y+radius*.5)+p[2]*v.z+p[3]>=-radius-extra);
     });
-    if(!visible.length)return;
-    const cull=g.isEnabled(g.CULL_FACE);g.disable(g.CULL_FACE);g.useProgram(this.program);
+  }
+  bind(vp,eye){
+    const g=this.gl,e=this.engine,u=this.u;
+    g.useProgram(this.program);
     g.uniformMatrix4fv(u.vp,false,vp);g.uniformMatrix4fv(u.lightVP,false,e.lightVP);g.uniform3fv(u.sun,e.sun);g.uniform3fv(u.eye,eye);g.uniform1i(u.hdr,Number(e.hdr));
-    for(const [name,unit] of [['shade',0],['albedo',1],['normalMap',2],['roughMap',3],['palette',4]])g.uniform1i(u[name],unit);
     g.activeTexture(g.TEXTURE0);g.bindTexture(g.TEXTURE_2D,e.shadowTarget.tex);g.activeTexture(g.TEXTURE4);g.bindTexture(g.TEXTURE_2D,this.palette);
-    if(pass===0&&e.lighting.direct>.025){
+  }
+  prepareMain(vp,eye,sim){
+    this.update(sim);
+    const visible=this.mainActors=this.visibleActors(vp,eye,sim,0),e=this.engine,g=this.gl;
+    this.shadow.receivers.length=0;
+    if(!visible.length||e.lighting.direct<=.025)return;
+    const ground=visible.filter(v=>v.ground&&Math.hypot(v.x-eye[0],v.z-eye[2])<36);
+    const heli=visible.find(v=>v.heli&&Math.hypot(v.x-eye[0],v.z-eye[2])<75);
+    if(!ground.length&&!heli)return;
+    const cull=g.isEnabled(g.CULL_FACE);g.disable(g.CULL_FACE);this.bind(vp,eye);
+    if(heli)this.shadow.prepareAircraft(this,sim.heli,heli.m,sim.walker);
+    if(sim.mode==='bike'&&ground.length)this.shadow.prepareGround(this,ground,sim.walker,0);
+    else ground.forEach((v,i)=>this.shadow.prepareGround(this,[v],sim.walker,i));
+    g.enable(g.DEPTH_TEST);g.disable(g.BLEND);g.bindVertexArray(null);g.activeTexture(g.TEXTURE0);
+    if(cull)g.enable(g.CULL_FACE);
+  }
+  draw(vp,eye,sim,pass){
+    const g=this.gl;this.update(sim);
+    this.crowd?.draw(vp,eye,sim,pass);
+    const visible=pass===0?this.mainActors:this.visibleActors(vp,eye,sim,pass);
+    if(!visible?.length)return;
+    const cull=g.isEnabled(g.CULL_FACE);g.disable(g.CULL_FACE);this.bind(vp,eye);
+    if(pass===0&&this.shadow.receivers.length){
       g.enable(g.BLEND);g.blendFunc(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA);g.depthFunc(g.LESS);
-      for(const v of visible)if(v.heli&&Math.hypot(v.x-eye[0],v.z-eye[2])<75)this.shadow.drawAircraft(this,sim.heli,v.m,sim.walker,vp);
-      const ground=visible.filter(v=>v.ground&&Math.hypot(v.x-eye[0],v.z-eye[2])<36);
-      if(sim.mode==='bike'&&ground.length)this.shadow.drawGround(this,ground,sim.walker,vp);
-      else for(const v of ground)this.shadow.drawGround(this,[v],sim.walker,vp);
+      this.shadow.draw(this,vp);
       g.depthFunc(g.LEQUAL);g.disable(g.BLEND);
     }
     for(const v of visible){this.place(v.x,v.y,v.z,v.yaw,v.pitch,v.bank,v.opening);this.paint(v.m,false);}

@@ -34,8 +34,8 @@ distantSetting.onclick=()=>{
 displayDistantSetting();
 const frameBudget=new FrameBudget(devicePixelRatio||1);
 const renderPreference='pku-gta.render-profile';
-let dynamicResolution=true,resolutionChanged=false;
-try{dynamicResolution=localStorage.getItem(renderPreference)!=='clear';}catch{}
+let dynamicResolution=false,resolutionChanged=false;
+try{dynamicResolution=localStorage.getItem(renderPreference)==='dynamic';}catch{}
 const renderSetting=$('render-resolution');
 function displayResolution(){
   renderSetting.setAttribute('aria-pressed',String(dynamicResolution));
@@ -257,6 +257,7 @@ async function boot(){
     vehicles=core;city=null;cityTask=null;const sceneryAtBoot=next.gameScenery=new Scenery(next);
     preview=region?campusPreview(next,w,region.region):null;
     const actors=next.people=Y.Pedestrians46.create(next,campus,state);
+    actors.prepareGameShadows=(vp,eye)=>core.prepareMain(vp,eye,sim);
     actors.draw=(vp,eye,pass)=>{preview?.draw(vp,eye,pass);next.gameScenery.batches?.draw(vp,eye,pass);if(core.crowd)actors.matches?.draw(vp,eye,pass);if(sim.mode==='heli'||sim.descent)city?.draw(vp,eye,pass);core.draw(vp,eye,sim,pass);};
     regionalScene=region;ready=true;last=null;lastDistrict='';readyTime=performance.now();nextGreeting=readyTime+9000;
     document.body.dataset.ready='true';$('loading').hidden=true;$('hud').hidden=false;syncHud(true);scene.focus({preventScroll:true});

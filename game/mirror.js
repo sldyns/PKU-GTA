@@ -20,7 +20,9 @@ export class GameMirror{
       const ready=this.pending.shift();this.lastSeen={pose:ready.pose,index:ready.index,visible:!!g.getQueryParameter(ready.q,g.QUERY_RESULT)};this.pool.push(ready.q);
     }
   }
-  guardBand(){return this.e.gameAdaptive?.20:.07;}
+  // Extra pixels around the original-resolution capture let a turning camera
+  // reproject the same shoreline for longer. refresh() tests its actual size.
+  guardBand(){return this.e.gameAdaptive?.20:.22;}
   beginFrame(){
     this.coverage.guard=this.guardBand()+.015;
     this.poll();this.step++;

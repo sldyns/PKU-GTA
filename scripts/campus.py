@@ -259,6 +259,25 @@ vec3 movingReflection(vec2 liveUV){
     if all(runtime.count(key) == 1 for key in queue):
         for key, replacement in queue.items():
             runtime = runtime.replace(key, replacement)
+    # Capture the game actors' shadow masks before opening the multisample
+    # colour/depth pass. On tile GPUs, changing framebuffer mid-pass can spill
+    # the entire high-resolution scene to memory and reload it on return.
+    scene_begin = "g.bindFramebuffer(g.FRAMEBUFFER,this.sceneTarget.msF);g.viewport(0,0,this.canvas.width,this.canvas.height);g.clear("
+    if runtime.count(scene_begin) != 1:
+        raise ValueError("Review the actor shadow pass before syncing the campus renderer")
+    runtime = runtime.replace(scene_begin, "this.people?.prepareGameShadows?.(this.vp,camera.eye);" + scene_begin)
+    # The campus post pass also smooths high-contrast colour neighbours. A
+    # fixed-resolution 4x MSAA frame already contains geometric edge coverage.
+    # Present its resolved colour directly, retaining contact shading and HDR.
+    post = {
+        "in vec2 vUV;uniform sampler2D uSceneColor;": "in vec2 vUV;uniform float uGameResolved;uniform sampler2D uSceneColor;",
+        " vec3 n=texture(uSceneColor,vUV+": " if(uGameResolved<.5){vec3 n=texture(uSceneColor,vUV+",
+        "c=mix(c,filtered,edge*.28);": "c=mix(c,filtered,edge*.28);}",
+        "this.uniform(p,'uContact',contact?1:0);": "this.uniform(p,'uGameResolved',!this.gameAdaptive&&this.msaaSamples>=4?1:0);this.uniform(p,'uContact',contact?1:0);",
+    }
+    if all(runtime.count(key) == 1 for key in post):
+        for key, replacement in post.items():
+            runtime = runtime.replace(key, replacement)
     return specialize_post(runtime)
 
 def inventory(root):

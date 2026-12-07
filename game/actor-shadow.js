@@ -31,8 +31,10 @@ export class ActorShadow{
     }
     g.linkProgram(this.program);if(!g.getProgramParameter(this.program,g.LINK_STATUS))throw Error(g.getProgramInfoLog(this.program));
     this.u=Object.fromEntries(['vp','center','elevations[0]','radius','mask','spread','strength'].map(n=>[n,g.getUniformLocation(this.program,n)]));
-    this.elevations=new Float32Array(width*width);
-    this.ground=this.createMask();
+    this.receivers=[];
+    // Rider and bicycle share one mask. A parked bicycle needs its own mask
+    // when both its shadow and the walking player are visible.
+    this.ground=[this.createMask()];
     this.aircraft=this.createMask();
   }
   createMask(){
@@ -40,7 +42,7 @@ export class ActorShadow{
     g.bindTexture(g.TEXTURE_2D,texture);g.texStorage2D(g.TEXTURE_2D,1,g.RGBA8,size,size);
     for(const [key,value] of [[g.TEXTURE_MIN_FILTER,g.LINEAR],[g.TEXTURE_MAG_FILTER,g.LINEAR],[g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE],[g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE]])g.texParameteri(g.TEXTURE_2D,key,value);
     g.bindFramebuffer(g.DRAW_FRAMEBUFFER,target);g.framebufferTexture2D(g.DRAW_FRAMEBUFFER,g.COLOR_ATTACHMENT0,g.TEXTURE_2D,texture,0);g.bindFramebuffer(g.DRAW_FRAMEBUFFER,null);
-    return {texture,target};
+    return {texture,target,elevations:new Float32Array(width*width)};
   }
   capture(actors,mask,radius){
     const g=this.g;
@@ -49,26 +51,20 @@ export class ActorShadow{
     g.disable(g.DEPTH_TEST);g.disable(g.BLEND);g.clearBufferfv(g.COLOR,0,[0,0,0,0]);
     g.uniformMatrix4fv(actors.u.vp,false,this.mat.elements);g.uniform1f(actors.u.floorY,0);
   }
-  restore(engine){
-    const g=this.g;
-    g.bindFramebuffer(g.DRAW_FRAMEBUFFER,engine.sceneTarget.msF);g.viewport(0,0,engine.canvas.width,engine.canvas.height);
-    g.enable(g.DEPTH_TEST);g.enable(g.BLEND);
-  }
-  drawGround(actors,casters,w,vp){
+  prepareGround(actors,casters,w,index){
+    const mask=this.ground[index]??=this.createMask();
     const v=casters[0],sun=actors.engine.sun,dy=Math.max(.25,sun[1]);
     const floor=v.floorY??v.y,alt=Math.max(0,v.y-floor);
     const x=v.x-(alt+.85)*sun[0]/dy,z=v.z-(alt+.85)*sun[2]/dy;
     const radius=1.25+.9*Math.hypot(sun[0],sun[2])/dy;
-    this.capture(actors,this.ground,radius);
+    this.capture(actors,mask,radius);
     for(const caster of casters){
       actors.place(caster.x-x,caster.y-floor,caster.z-z,caster.yaw,caster.pitch,caster.bank);
       actors.paint(caster.m,true);
     }
-    this.restore(actors.engine);
-    this.receiver(x,z,radius,(px,pz)=>w.footSurface(px,pz)+.014);
-    this.blend(actors,this.ground,vp,x,z,radius,1.45+alt*.9,actors.engine.lighting.direct);
+    this.receiver(mask,x,z,radius,(px,pz)=>w.footSurface(px,pz)+.014,1.45+alt*.9,actors.engine.lighting.direct);
   }
-  drawAircraft(actors,v,model,w,vp){
+  prepareAircraft(actors,v,model,w){
     const e=actors.engine,alt=v.y-w.surface(v.x,v.z);
     if(alt>18)return;
     const sun=e.sun,dx=sun[0]/Math.max(.25,sun[1]),dz=sun[2]/Math.max(.25,sun[1]),radius=12;
@@ -78,29 +74,32 @@ export class ActorShadow{
       // Project in aircraft-local space, so coordinates retain precision when far from origin.
       this.capture(actors,this.aircraft,radius);
       actors.place(0,0,0,v.yaw,v.pitch,v.bank);actors.paint(model,true);
-      this.restore(e);
     }
     const slopeX=(w.surface(x+2,z)-w.surface(x-2,z))/4,slopeZ=(w.surface(x,z+2)-w.surface(x,z-2))/4;
-    this.receiver(x,z,radius,(px,pz)=>floor+.024+slopeX*(px-x)+slopeZ*(pz-z));
-    this.blend(actors,this.aircraft,vp,x,z,radius,1.15+alt*.34,Math.max(0,1-alt/18)*1.1);
+    this.receiver(this.aircraft,x,z,radius,(px,pz)=>floor+.024+slopeX*(px-x)+slopeZ*(pz-z),1.15+alt*.34,Math.max(0,1-alt/18)*1.1);
   }
-  receiver(x,z,radius,sample){
+  receiver(mask,x,z,radius,sample,spread,strength){
     const step=2*radius/cells;
     for(let row=0;row<width;row++)for(let col=0;col<width;col++){
-      this.elevations[row*width+col]=sample(x-radius+step*col,z-radius+step*row);
+      mask.elevations[row*width+col]=sample(x-radius+step*col,z-radius+step*row);
     }
+    this.receivers.push({mask,x,z,radius,spread,strength});
   }
-  blend(actors,mask,vp,x,z,radius,spread,strength){
+  draw(actors,vp){
     const g=this.g,u=this.u;g.useProgram(this.program);g.bindVertexArray(null);g.uniformMatrix4fv(u.vp,false,vp);
-    g.uniform2f(u.center,x,z);g.uniform1fv(u['elevations[0]'],this.elevations);
-    g.uniform1f(u.radius,radius);g.uniform1f(u.spread,spread/size);g.uniform1f(u.strength,strength);
-    g.activeTexture(g.TEXTURE1);g.bindTexture(g.TEXTURE_2D,mask.texture);g.uniform1i(u.mask,1);
-    g.depthMask(false);g.drawArrays(g.TRIANGLES,0,6*cells*cells);g.depthMask(true);
+    g.depthMask(false);
+    for(const {mask,x,z,radius,spread,strength} of this.receivers){
+      g.uniform2f(u.center,x,z);g.uniform1fv(u['elevations[0]'],mask.elevations);
+      g.uniform1f(u.radius,radius);g.uniform1f(u.spread,spread/size);g.uniform1f(u.strength,strength);
+      g.activeTexture(g.TEXTURE1);g.bindTexture(g.TEXTURE_2D,mask.texture);g.uniform1i(u.mask,1);
+      g.drawArrays(g.TRIANGLES,0,6*cells*cells);
+    }
+    g.depthMask(true);
     g.useProgram(actors.program);g.uniformMatrix4fv(actors.u.vp,false,vp);
   }
   dispose(){
     const g=this.g;
-    for(const {target,texture} of [this.ground,this.aircraft]){g.deleteFramebuffer(target);g.deleteTexture(texture);}
+    for(const {target,texture} of [...this.ground,this.aircraft]){g.deleteFramebuffer(target);g.deleteTexture(texture);}
     g.deleteProgram(this.program);
   }
 }
