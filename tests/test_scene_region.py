@@ -1,3 +1,4 @@
+from copy import deepcopy
 import gzip
 import hashlib
 import json
@@ -6,7 +7,7 @@ import struct
 import tempfile
 import unittest
 
-from scripts.scene_region import Chunks, WEST_XZ, build_west
+from scripts.scene_region import Chunks, WEST_XZ, build_west, delta_stream
 
 
 class SceneRegionTest(unittest.TestCase):
@@ -42,6 +43,9 @@ class SceneRegionTest(unittest.TestCase):
                             buckets=[dict(key="west", mesh=0, count=2, finishRuns=[0, 2, 0],
                                           data=dict(chunk=2, offset=0, length=56),
                                           spatial=dict(chunk=2, offset=224, length=10))])
+            tree = deepcopy(manifest["buckets"][0])
+            tree.update(key="tree46-broad-0-wood", qualityRole="tree", lods=[0, 0])
+            manifest["buckets"].append(tree)
             (source / "manifest.json").write_text(json.dumps(manifest))
             packet = json.loads(gzip.decompress((target / build_west(source, target)).read_bytes()))
             self.assertEqual(packet["sourceHash"], "west")
@@ -53,3 +57,41 @@ class SceneRegionTest(unittest.TestCase):
             self.assertEqual(bucket["count"], 1)
             self.assertEqual(prepared.read(bucket["spatial"], 4).tobytes(), samples[:20])
             self.assertEqual(struct.unpack_from("<4I", prepared.read(bucket["data"], 4), 64), tuple(colour))
+
+            # Even when the full download is stalled, the second tree 900 m away
+            # has its original transform, colour, bounds and all native LODs.
+            tree = packet["buckets"][1]
+            self.assertEqual(tree["count"], 2)
+            self.assertEqual(tree["lods"], [bucket["mesh"], bucket["mesh"]])
+            self.assertEqual(prepared.read(tree["spatial"], 4).tobytes(), samples)
+            for row_index in range(2):
+                self.assertEqual(struct.unpack_from("<4I", prepared.read(tree["data"], 4), 112*row_index+64), tuple(colour))
+            parts = packet["transport"]["parts"]
+            order = []
+            for part in parts:
+                blob = (target / part["file"]).read_bytes()
+                self.assertEqual(hashlib.sha256(blob).hexdigest(), part["sha256"])
+                self.assertEqual(sum(e["bytes"] for e in part["entries"]), len(blob))
+                order.extend(e["index"] for e in part["entries"])
+            self.assertEqual(order, [bucket["data"]["chunk"], mesh["buffer"]["chunk"], mesh["indices"]["chunk"]])
+
+    def test_delta_stream_roundtrips_each_native_word_lane(self):
+        for width in (2, 4, 32):
+            unit = 2 if width == 2 else 4
+            code = "H" if unit == 2 else "I"
+            lanes = width // unit
+            mask = (1 << (8*unit)) - 1
+            words = [(v + i*17) & mask for v in (0, 1, mask, mask//2, mask//2+2, 7) for i in range(lanes)]
+            raw = struct.pack("<" + code*len(words), *words)
+            planes = gzip.decompress(delta_stream(raw, width))
+            encoded = bytearray(len(raw))
+            for lane in range(width):
+                n = len(raw)//width
+                encoded[lane::width] = planes[lane*n:(lane+1)*n]
+            previous = [0]*lanes
+            decoded = []
+            for i, (z,) in enumerate(struct.iter_unpack("<"+code, encoded)):
+                lane = i % lanes
+                previous[lane] = (previous[lane] + ((z >> 1) ^ -(z & 1))) & mask
+                decoded.append(previous[lane])
+            self.assertEqual(decoded, words)

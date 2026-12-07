@@ -1,10 +1,12 @@
 """Extract a small playable West Gate scene from the checked campus snapshot."""
+from array import array
 from collections import OrderedDict
 from pathlib import Path
 import gzip
 import hashlib
 import json
 import struct
+import sys
 
 # Reuse the authored west gate and bridge at full detail. Begin streaming the
 # rest of the campus well before the outer edge of this area.
@@ -70,7 +72,7 @@ class Packed:
         raw = self.raw
         sha = hashlib.sha256(raw).hexdigest()
         data = b"".join(raw[i::shuffle] for i in range(shuffle)) if shuffle else raw
-        blob = gzip.compress(data, compresslevel=5, mtime=0)
+        blob = gzip.compress(data, compresslevel=9, mtime=0)
         key = "west-" + sha[:24]
         name = key + ".bin.gz"
         (self.target / name).write_bytes(blob)
@@ -112,6 +114,78 @@ def region_lod(scene, meshes, source, target):
     return {"file": name, "bytes": len(data), "records": records}
 
 
+def delta_stream(raw, width):
+    # Match the campus worker's signed differences of *integer words*. Positions,
+    # normals, UVs and indices round-trip bit for bit, including float sign bits.
+    unit = 2 if width == 2 else 4
+    if len(raw) % width:
+        return None
+    lanes = width // unit
+    words = array("H" if unit == 2 else "I")
+    words.frombytes(raw)
+    if sys.byteorder != "little":
+        words.byteswap()
+    mask = (1 << (8 * unit)) - 1
+    sign = 1 << (8 * unit - 1)
+    for lane in range(lanes):
+        previous = 0
+        for i in range(lane, len(words), lanes):
+            current = words[i]
+            delta = (current - previous) & mask
+            words[i] = ((delta << 1) ^ -(delta >= sign)) & mask
+            previous = current
+    if sys.byteorder != "little":
+        words.byteswap()
+    data = words.tobytes()
+    return gzip.compress(b"".join(data[i::width] for i in range(width)), compresslevel=9, mtime=0)
+
+
+def west_transport(target, packet):
+    # The two campus workers request the largest instance page first, then
+    # alternate instance and mesh pages. Use their native sequential transport
+    # to avoid a separate HTTP round trip for every entry on GitHub Pages.
+    chunks = packet["chunks"]
+    instances = {b["data"]["chunk"] for b in packet["buckets"]}
+    rows = sorted(instances, key=lambda i: (-chunks[i]["rawBytes"], i))
+    geometry = [i for i in range(len(chunks)) if i not in instances]
+    order = []
+    for i in range(max(len(rows), len(geometry))):
+        if i < len(rows):
+            order.append(rows[i])
+        if i < len(geometry):
+            order.append(geometry[i])
+
+    source = Chunks(target, chunks)
+    codecs = {32: "gzip-u32x8-zigzag-v1", 4: "gzip-u32-zigzag-v1", 2: "gzip-u16-zigzag-v1"}
+    parts, entries, data = [], [], bytearray()
+
+    def flush():
+        if not entries:
+            return
+        sha = hashlib.sha256(data).hexdigest()
+        name = "startup-" + sha[:24] + ".bin"
+        (target / name).write_bytes(data)
+        parts.append({"file": name, "sha256": sha, "bytes": len(data), "entries": list(entries)})
+        entries.clear()
+        data.clear()
+
+    for index in order:
+        c = chunks[index]
+        blob = (target / c["file"]).read_bytes()
+        codec = "legacy"
+        if c["kind"] == "mesh" and c["shuffle"] in codecs:
+            raw = source.read({"chunk": index, "offset": 0, "length": c["rawBytes"]}, 1)
+            candidate = delta_stream(raw, c["shuffle"])
+            if candidate is not None and len(candidate) <= len(blob) * .95:
+                blob, codec = candidate, codecs[c["shuffle"]]
+        if len(data) + len(blob) > 16 * 1024 * 1024:
+            flush()
+        data.extend(blob)
+        entries.append({"index": index, "bytes": len(blob), "codec": codec})
+    flush()
+    return {"version": 1, "sourceHash": packet["sourceHash"], "parts": parts}
+
+
 def build_west(source: Path, target: Path, lod_source=None):
     m = json.loads((source / "manifest.json").read_bytes())
     source_meshes = m["meshes"]
@@ -120,7 +194,11 @@ def build_west(source: Path, target: Path, lod_source=None):
     selected = []
     for order, b in sorted(enumerate(m["buckets"]), key=lambda item: item[1]["spatial"]["chunk"]):
         spatial = chunks.read(b["spatial"], 4)
-        rows = near_indices(spatial, WEST_XZ, WEST_RADIUS)
+        # The full campus can take longer to stream than a ride to Weiming Lake.
+        # Share each native tree mesh across all its instance rows from the first
+        # frame, so moving past the local building radius never exposes a bare grove.
+        rows = (range(b["count"]) if b.get("qualityRole") == "tree"
+                else near_indices(spatial, WEST_XZ, WEST_RADIUS))
         if not rows and b["count"] == 1 and b["key"].startswith("water-"):
             # Preserve the shared map's water surfaces throughout the walk.
             data = chunks.read(b["data"], 4)
@@ -181,8 +259,10 @@ def build_west(source: Path, target: Path, lod_source=None):
         "chunks": packed.chunks,
         "lod": region_lod(m["sourceHash"], meshes, lod_source, target),
     }
+    packet["transport"] = west_transport(target, packet)
     blob = gzip.compress(encode(packet), compresslevel=6, mtime=0)
     stem = "game-west-" + hashlib.sha256(blob).hexdigest()[:16] + ".json.gz"
     (target / stem).write_bytes(blob)
-    print(f"West Gate starter: {(total + len(blob))/1048576:.1f} MiB from {len(buckets)} campus buckets")
+    wire = sum(part["bytes"] for part in packet["transport"]["parts"])
+    print(f"West Gate starter: {(wire + len(blob))/1048576:.1f} MiB from {len(buckets)} campus buckets")
     return stem
