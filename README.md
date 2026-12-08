@@ -1,58 +1,56 @@
-# PKU-GTA · 燕园自由行
+# PKU-GTA · Yanyuan Free Roam
 
-[在线试玩](https://sldyns.github.io/PKU-GTA/)
+**[Play in your browser](https://sldyns.github.io/PKU-GTA/)** · [简体中文](README.zh-CN.md) · [Release v0.2.0](https://github.com/sldyns/PKU-GTA/releases/tag/v0.2.0)
 
-基于 PKU-3D 校园的独立浏览器游戏。玩家扮演一名以彭于晏为形象参考的中国男大学生，穿拼色运动外套、深色长裤，背帆布双肩包。他从北京大学西门外出发，可以走、跑、骑公路自行车，从东侧门旁的恬园草坪驾驶直升机，也可以从空中跳伞。地图、模型、贴图、解码器和人物动作均随仓库提供。游戏运行时使用本站资源。
+Ride through Peking University’s West Gate, walk the shore of Weiming Lake, or fly a helicopter over campus and parachute past Boya Pagoda. PKU-GTA is an unofficial, third-person browser game set on the [PKU-3D campus](https://github.com/sldyns/PKU-3D).
 
-## 0.2.0 更新
+[![In-game view of a player under an open parachute, with Boya Pagoda on the left and Weiming Lake ahead](docs/media/boya-parachute.jpg)](https://sldyns.github.io/PKU-GTA/?start=east-lawn)
 
-本版同步 PKU-3D 2.1.0 的校园、步行面和共享人物资源。道路与石板铺装的交界经过几何裁切。直升机和降落伞的追踪相机按地形、屋顶与载具的位置调整深度范围，改善高空俯视时的地面闪烁，登离载具时保留近景。
+*Gliding past Boya Pagoda. To try this flight, start on the east lawn, board with **F**, climb with **R**, then press **F** in the air.*
 
-[校园模型与素材包](https://github.com/sldyns/PKU-3D/releases/tag/v2.1.0) · [游戏发行记录](https://github.com/sldyns/PKU-GTA/releases/tag/v0.2.0)
+## Choose a starting point
 
-## 本地试玩
+| Start | First thing to try |
+| --- | --- |
+| [Outside the West Gate](https://sldyns.github.io/PKU-GTA/) | The road bike is beside you. Press **F** to mount, then **W** to pedal through the gate and across Alumni Bridge. |
+| [Weiming Lake footpath](https://sldyns.github.io/PKU-GTA/?start=lake-path) | Follow the lakeside path on foot. Click the scene and move the mouse to look across the water as you walk. |
+| [East Gate lawn](https://sldyns.github.io/PKU-GTA/?start=east-lawn) | The red-and-white EC135 is parked on the grass. Take off here for a view of the lake, the pagoda and the sports fields. |
 
-需要 Python 3.9+ 和支持 WebGL 2 的现代浏览器。下列命令在仓库根目录运行。
+<table>
+  <tr>
+    <td width="50%"><a href="https://sldyns.github.io/PKU-GTA/"><img src="docs/media/west-gate-bike.jpg" alt="A student riding a road bike outside the red doors of the West Gate"></a><br><strong>Ride in through the West Gate</strong></td>
+    <td width="50%"><a href="https://sldyns.github.io/PKU-GTA/?start=lake-path"><img src="docs/media/lakeside-walk.jpg" alt="A student walking along the tree-lined shore of Weiming Lake"></a><br><strong>Walk the shore of Weiming Lake</strong></td>
+  </tr>
+  <tr>
+    <td colspan="2"><a href="https://sldyns.github.io/PKU-GTA/?start=east-lawn"><img src="docs/media/campus-flight.jpg" alt="The red EC135 in flight above a playing field with Weiming Lake to its left"></a><br><strong>Fly from the east lawn toward the lake</strong></td>
+  </tr>
+</table>
+
+## Controls
+
+| Mode | Controls |
+| --- | --- |
+| On foot | **WASD** or the **arrow keys** to move, **Shift** to run, **Space** to jump. Click the scene to look around with the mouse. |
+| Road bike | **F** to mount. **W** to pedal, **Shift** to sprint, release **W** to coast. Steer with the mouse while moving forward, or use **A / D**. Hold **S** to brake, then push backwards with one foot. Stop and press **F** to dismount. |
+| Helicopter | **F** to board. **R / C** to climb or descend, **W / S** to fly forward or back, **A / D** to turn. Release the flight controls to hover. Land and press **F** to get out. |
+| Parachute | Press **F** in flight to exit and open the canopy automatically. **A / D** steer, **W** glides forward and **S** slows the descent for landing. |
+| Map | Press **M** or **Esc**, or click the minimap. Click the map to set a waypoint. A suggested ground route appears when one is available. |
+
+The in-game interface is in Chinese. **地图** opens the map. Under **操作** (controls), **清晰** (Clear) is the default and **动态** (Dynamic) adjusts resolution to frame time. On a touchscreen, drag to look around and use the on-screen movement and vehicle buttons.
+
+## Run locally
+
+Use Python 3.9 or later and a browser with WebGL 2. After cloning this repository, run the following from its root. The campus, models and game runtime are included.
 
 ```sh
 python3 scripts/campus.py build
 python3 -m http.server 4173 --bind 127.0.0.1 --directory dist
 ```
 
-打开 [本地游戏](http://127.0.0.1:4173/)。构建与试玩可离线进行。用于重制第三方 JavaScript 运行库的开发依赖单独列在锁文件中。
+Open [the local game](http://127.0.0.1:4173/). A standalone checkout can build and play offline.
 
-| 操作 | 键位 |
-| --- | --- |
-| 步行、奔跑、环顾 | WASD 或方向键，Shift 奔跑，空格跳跃，点击画面后移动鼠标环顾 |
-| 上下自行车、登离直升机 | 靠近载具按 F。地面离开前先停稳，飞行中按 F 跳伞 |
-| 骑车 | W 蹬踏，Shift 加速，前进时随鼠标视角转向，也可用 A / D。按住 S 先刹车，停稳后左脚留在踏板，右脚蹬地倒车。松开 S 停止倒车 |
-| 驾驶直升机 | R 垂直起飞或爬升，C 下降，W / S 前后飞，A / D 转向，松开悬停 |
-| 跳伞 | 空中按 F 离机并自动开伞，A / D 转向，W 加快前滑，S 减速着陆 |
-| 暂停与导航 | Esc、M 或点击雷达。点击地图或地点可设导航点，滚轮或按钮缩放，拖动平移 |
-| 触屏 | 左侧方向键，右侧按当前模式显示跳跃、奔跑、骑行加速、直升机升降或跳伞按钮，拖动场景环顾 |
+## Campus, credits and license
 
-直升机停在东侧门西北面的蹊径坪（恬园草坪）。暂停地图支持直接前往草坪，也可从 [?start=east-lawn](http://127.0.0.1:4173/?start=east-lawn) 开始。跳伞后空机会自动返航，再次着陆后可以重新登机。导航显示目标方向与直线距离，并在可用时绘制校园地面路网建议路线。飞行采用街机操控和建筑轮廓近似碰撞。自由探索使用独立的游戏 HUD、地图、声效和角色动作。
+Game **v0.2.0** uses the [PKU-3D 2.1.0 campus](https://github.com/sldyns/PKU-3D/releases/tag/v2.1.0). PKU-3D maintains the buildings, terrain and walking surfaces. PKU-GTA maintains the shared character originals, vehicles and game controls. See the [development guide](docs/DEVELOPMENT.md) for the asset workflow.
 
-## 维护校园素材
-
-PKU-3D 是校园建模来源。PKU-GTA 在 `campus/` 收录一份可分发构建快照，连同来源、许可和每个文件的 SHA-256 一起提交 Git。玩家只需克隆本仓库。场景缓存、启动包和离线回退均随版本固定。
-
-把两个仓库并排放在 `pku/` 和 `pku-gta/` 时，完成 PKU-3D 的正常构建会同步更新本地游戏站点。单独运行游戏的 `npm run build` 也会核对校园文件，楼体、台阶、道路和行走面随同一份构建更新。校园几何变化时会重新生成游戏远景，首次生成前在游戏仓库运行 `npm ci`。
-
-其他目录布局可在游戏仓库运行 `python3 scripts/campus.py build /path/to/PKU-3D`。只克隆游戏也可以离线构建，此时使用仓库固定的校园版本。构建会核对共享人物模型、人物远景网格的索引和动作原件。运行 `npm run verify:campus` 可单独检查，配对的仓库还会逐文件比对上游构建。
-
-导入会先暂存并校验文件，再替换本地校园目录。核对 `campus/campus.lock.json` 的场景哈希与文件变化，并实际试玩西门、湖畔和起降场，再提交升级。锁文件中的 `checkoutHeadAtImport` 记录导入时的上游工作区提交。构建可能包含额外的本地改动，文件指纹是精确复现该快照的依据。适配器从上游网站包保留校园公共运行库，并为游戏提供独立入口。上游入口边界发生变化会中止导入。
-
-## 角色与渲染
-
-校外远景使用固定版本 OpenFreeMap / OpenMapTiles 的 OSM 街廓。原始 25 块矢量数据与生成的几何都收在 `art/surroundings/`，用于空中视野的地平线过渡。建筑高度优先采用瓦片属性，缺少高度时使用示意体量。地面和飞行仍使用 PKU-3D 的活动边界。安装开发依赖后可运行 `node scripts/surroundings.mjs` 从随仓库的瓦片重建。
-
-人物使用带纹理、法线、粗糙度和骨骼的 Rocketbox 角色。未名湖和校园步道上的男女行人沿 PKU-3D 路线行走，步幅随实际行进距离推进。五四操场的球员与裁判使用比赛模拟给出的脚步、手位和跳跃高度。队服保留队色和背号，人物按屏幕尺寸选择三档网格，镜头与湖面倒影均绘制同一批人。步行与奔跑使用不同的动作捕捉素材，骑行用同一套骨骼对齐车把和踏板。公路车和直升机各有三档模型，按投影尺寸切换。默认保留校园高画质的分辨率、抗锯齿、阴影和贴图。近景使用原网格，远处的建筑合并绘制，适用的网格按投影误差切换中景和远景索引，走近后恢复原几何。游戏用校园的不透明表面剔除完全遮挡的物体，在湖岸步行时保存倒影的颜色和深度，每一帧按当前镜头重新投影。暂停菜单的「操作」页可在「游戏优化」与 PKU-3D 的「校园原版远景」之间切换，设置会保存在当前浏览器。两种模式都保留近景模型、阴影和反射。车辆与角色参与校园深度测试、受光和反射。GPU 帧队列仍由 PKU-3D 控制。
-
-游戏首次进入时使用「清晰」渲染精度，保持固定的高画质分辨率。在「操作」页选择「动态」后，游戏会按帧时间调整分辨率，并记住选择。默认从西校门外出发，沿正门中央通道进入校园。首次先下载西校门和校友桥周边的原始网格与步行数据。向校园内移动或选择其他起点时，游戏在后台补载完整场景，玩家可以继续移动和转动镜头。远处的建筑先显示按校园数据绘制的简化外形，原始模型就绪后在当前场景中替换。行人和远景优化随后载入，校外街廓在登机时载入。两个选项均使用 4× 多重采样抗锯齿（硬件支持时）。
-
-`game/` 包含游戏源码和随站分发的运行库，`art/` 包含可直接使用的美术素材、模型和许可证。重新打包 JS 依赖可运行 `npm ci && node scripts/vendor.mjs`。角色提取脚本接受固定版本 Avatar Studio 的 ethan_casual.glb 或 kenji_formal.glb，组装角色网格、脸部贴图和服装。独立的奔跑动作可用 `node scripts/sprint.mjs` 从随仓库提供的 Microsoft Rocketbox FBX 重建。使用 `node scripts/ec135.mjs` 可从随库收录的 FlightGear EC135 模型和涂装重建三档直升机。模型使用独立的 GPL 许可证。使用 `node scripts/flight-models.mjs` 可重建原创降落伞。访客网格的远景索引可用 `node scripts/crowd-lod.mjs` 重建。完整素材来源见 [署名](CREDITS.html) 及[校园数据许可](campus/DATA_LICENSE.md)。
-
-## 独立 GitHub Pages
-
-`.github/workflows/pages.yml` 在 main 上执行测试、校验校园素材并构建站点，再通过 GitHub Actions 发布到独立的 `/PKU-GTA/` 路径。站内资源使用相对路径。
+The game code and original documentation use the [MIT License](LICENSE). Campus geography and the map visible in these screenshots include data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the [campus data license](campus/DATA_LICENSE.md). Character models, vehicles and other third-party assets have their own terms. See the [full asset credits](https://sldyns.github.io/PKU-GTA/CREDITS.html).
