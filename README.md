@@ -6,7 +6,7 @@ Ride through Peking University’s West Gate, walk the shore of Weiming Lake, or
 
 ## Gameplay trailer
 
-<a href="https://sldyns.github.io/PKU-GTA/art/trailer/yanyuan-trailer.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/boya-parachute.jpg"><img src="docs/media/trailer-preview.webp" width="768" alt="Gameplay trailer: ride through the West Gate, walk by Weiming Lake and parachute past Boya Pagoda. Select to watch with sound."></picture></a>
+<a href="https://sldyns.github.io/PKU-GTA/art/trailer/yanyuan-trailer.mp4"><picture><source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/media/trailer-60fps.avif"><img src="docs/media/boya-parachute.jpg" width="960" alt="Gameplay trailer: ride through the West Gate, walk by Weiming Lake and parachute past Boya Pagoda. Select to watch with sound."></picture></a>
 
 **[▶ Watch with sound · 34 seconds · 1440p at 60 fps](https://sldyns.github.io/PKU-GTA/art/trailer/yanyuan-trailer.mp4)** · [Download the original MP4](https://github.com/sldyns/PKU-GTA/releases/download/v0.2.0/pku-gta-gameplay-trailer-1440p60.mp4)
 

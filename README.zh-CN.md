@@ -6,7 +6,7 @@
 
 ## 游戏宣传片
 
-<a href="https://sldyns.github.io/PKU-GTA/art/trailer/yanyuan-trailer.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/boya-parachute.jpg"><img src="docs/media/trailer-preview.webp" width="768" alt="实机宣传片：从西门骑进校园，漫步未名湖，再从直升机跳伞飞过博雅塔。点击观看有声版。"></picture></a>
+<a href="https://sldyns.github.io/PKU-GTA/art/trailer/yanyuan-trailer.mp4"><picture><source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/media/trailer-60fps.avif"><img src="docs/media/boya-parachute.jpg" width="960" alt="实机宣传片：从西门骑进校园，漫步未名湖，再从直升机跳伞飞过博雅塔。点击观看有声版。"></picture></a>
 
 **[▶ 播放有声版 · 34 秒 · 1440p / 60 帧](https://sldyns.github.io/PKU-GTA/art/trailer/yanyuan-trailer.mp4)** · [下载 MP4 原片](https://github.com/sldyns/PKU-GTA/releases/download/v0.2.0/pku-gta-gameplay-trailer-1440p60.mp4)
 
