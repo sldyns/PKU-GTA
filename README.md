@@ -4,9 +4,11 @@
 
 Ride through Peking University’s West Gate, walk the shore of Weiming Lake, or fly a helicopter over campus and parachute past Boya Pagoda. PKU-GTA is an unofficial, third-person browser game set on the [PKU-3D campus](https://github.com/sldyns/PKU-3D).
 
-[![In-game view of a player under an open parachute, with Boya Pagoda on the left and Weiming Lake ahead](docs/media/boya-parachute.jpg)](https://sldyns.github.io/PKU-GTA/?start=east-lawn)
+## Gameplay trailer
 
-*Gliding past Boya Pagoda. To try this flight, start on the east lawn, board with **F**, climb with **R**, then press **F** in the air.*
+<a href="https://sldyns.github.io/PKU-GTA/art/trailer/yanyuan-trailer.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/boya-parachute.jpg"><img src="docs/media/trailer-preview.webp" width="768" alt="Gameplay trailer: ride through the West Gate, walk by Weiming Lake and parachute past Boya Pagoda. Select to watch with sound."></picture></a>
+
+**[▶ Watch with sound · 34 seconds · 1440p at 60 fps](https://sldyns.github.io/PKU-GTA/art/trailer/yanyuan-trailer.mp4)** · [Download the original MP4](https://github.com/sldyns/PKU-GTA/releases/download/v0.2.0/pku-gta-gameplay-trailer-1440p60.mp4)
 
 ## Choose a starting point
 
@@ -22,7 +24,8 @@ Ride through Peking University’s West Gate, walk the shore of Weiming Lake, or
     <td width="50%"><a href="https://sldyns.github.io/PKU-GTA/?start=lake-path"><img src="docs/media/lakeside-walk.jpg" alt="A student walking along the tree-lined shore of Weiming Lake"></a><br><strong>Walk the shore of Weiming Lake</strong></td>
   </tr>
   <tr>
-    <td colspan="2"><a href="https://sldyns.github.io/PKU-GTA/?start=east-lawn"><img src="docs/media/campus-flight.jpg" alt="The red EC135 in flight above a playing field with Weiming Lake to its left"></a><br><strong>Fly from the east lawn toward the lake</strong></td>
+    <td width="50%"><a href="https://sldyns.github.io/PKU-GTA/?start=east-lawn"><img src="docs/media/campus-flight.jpg" alt="The red EC135 in flight above a playing field with Weiming Lake to its left"></a><br><strong>Fly from the east lawn toward the lake</strong></td>
+    <td width="50%"><a href="https://sldyns.github.io/PKU-GTA/?start=east-lawn"><img src="docs/media/boya-parachute.jpg" alt="Gliding under an open canopy with Boya Pagoda to the left and Weiming Lake ahead"></a><br><strong>Parachute past Boya Pagoda</strong></td>
   </tr>
 </table>
 

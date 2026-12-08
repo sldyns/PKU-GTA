@@ -4,9 +4,11 @@
 
 从北京大学西门外骑车进校，沿未名湖散步，或驾驶直升机飞过校园，在博雅塔旁跳伞。PKU-GTA 是一款非官方的第三人称浏览器游戏，校园来自 [PKU-3D](https://github.com/sldyns/PKU-3D)。
 
-[![实机画面，玩家撑开翼伞，左侧是博雅塔，前方是未名湖](docs/media/boya-parachute.jpg)](https://sldyns.github.io/PKU-GTA/?start=east-lawn)
+## 游戏宣传片
 
-*从博雅塔旁滑过。想飞到这里，可以从东侧门草坪出发，按 **F** 登机、**R** 爬升，再在空中按 **F** 跳伞。*
+<a href="https://sldyns.github.io/PKU-GTA/art/trailer/yanyuan-trailer.mp4"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/boya-parachute.jpg"><img src="docs/media/trailer-preview.webp" width="768" alt="实机宣传片：从西门骑进校园，漫步未名湖，再从直升机跳伞飞过博雅塔。点击观看有声版。"></picture></a>
+
+**[▶ 播放有声版 · 34 秒 · 1440p / 60 帧](https://sldyns.github.io/PKU-GTA/art/trailer/yanyuan-trailer.mp4)** · [下载 MP4 原片](https://github.com/sldyns/PKU-GTA/releases/download/v0.2.0/pku-gta-gameplay-trailer-1440p60.mp4)
 
 ## 选个地方出发
 
@@ -22,7 +24,8 @@
     <td width="50%"><a href="https://sldyns.github.io/PKU-GTA/?start=lake-path"><img src="docs/media/lakeside-walk.jpg" alt="学生沿绿树环绕的未名湖岸步行"></a><br><strong>沿未名湖畔散步</strong></td>
   </tr>
   <tr>
-    <td colspan="2"><a href="https://sldyns.github.io/PKU-GTA/?start=east-lawn"><img src="docs/media/campus-flight.jpg" alt="红白色 EC135 飞过运动场，左侧能看到未名湖"></a><br><strong>从东侧门草坪飞向未名湖</strong></td>
+    <td width="50%"><a href="https://sldyns.github.io/PKU-GTA/?start=east-lawn"><img src="docs/media/campus-flight.jpg" alt="红白色 EC135 飞过运动场，左侧能看到未名湖"></a><br><strong>从东侧门草坪飞向未名湖</strong></td>
+    <td width="50%"><a href="https://sldyns.github.io/PKU-GTA/?start=east-lawn"><img src="docs/media/boya-parachute.jpg" alt="玩家撑开翼伞，左侧是博雅塔，前方是未名湖"></a><br><strong>从博雅塔旁滑翔而过</strong></td>
   </tr>
 </table>
 
