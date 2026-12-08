@@ -1,7 +1,7 @@
 {
   "version": "2.1.0",
-  "htmlBytes": 19993,
-  "scriptBytes": 18170516,
+  "htmlBytes": 20027,
+  "scriptBytes": 18170579,
   "runtimeData": [
     {
       "file": "data-25ea5ae72b953f7f.js",
@@ -33,7 +33,7 @@
   "sceneSourceHash": "f02121685fec566cbd38c7d5f108a794432ed752dda0b555e7e731c28f57535a",
   "images": 0,
   "copiedAssets": 501,
-  "bundle": "app-6118ead79332fc87.js",
+  "bundle": "app-7f5d22d5fc60d5df.js",
   "walkSupport": {
     "sha256": "0114b2e52400048994d3dbb8b732e5c6af91f4a72f37e45360757e331fe5c828",
     "gzip": "walk-support-445e306c17962f77.json.gz",
