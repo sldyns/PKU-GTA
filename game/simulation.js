@@ -326,12 +326,24 @@ export class Simulation {
       if(this.airspace.blocked?.(x,y,z)||y<w.ground(x,z)+.3){reach=Math.max(.09,(d-1.1)/range);break;}
     }
     const eye=[v.x+dx*reach,v.y+1.2+dy*reach,v.z+dz*reach];
-    // At altitude the ground layers can be centimetres apart, hundreds of metres from the eye.
-    // Reserve near depth precision for them only when the camera boom has clear space.
-    const clearance=Math.min(v.y-w.ground(v.x,v.z),eye[1]-w.ground(eye[0],eye[2]));
-    const depthNear=reach===1?clamp((clearance-12)*.032,.15,2.2):.15;
-    return {eye,depthNear,
-      target:[v.x+fx*3,v.y+(chute?1.9:1.25)+(v.pitch||0)*1.9,v.z+fz*3],up:[Math.cos(v.yaw)*v.bank*.17,1,Math.sin(v.yaw)*v.bank*.17],
+    const target=[v.x+fx*3,v.y+(chute?1.9:1.25)+(v.pitch||0)*1.9,v.z+fz*3];
+    let depthNear=.15;
+    if(reach===1){
+      const surface=(x,z)=>Math.max(w.ground(x,z),this.airspace.roof?.(x,z)??-Infinity);
+      const clearance=Math.min(v.y-surface(v.x,v.z),eye[1]-surface(eye[0],eye[2]));
+      const vx=target[0]-eye[0],vy=target[1]-eye[1],vz=target[2]-eye[2];
+      const aimLength=Math.hypot(vx,vy,vz);
+      const eyeDepth=obj=>((obj.x-eye[0])*vx+(obj.y-eye[1])*vy+(obj.z-eye[2])*vz)/aimLength;
+      // Model-space spheres cover the EC135 tail and turning rotors (9.5 m)
+      // and the entire banked parafoil with its pilot (5 m) in every pose.
+      let foreground=eyeDepth(v)-(chute?5:9.5);
+      if(chute&&Math.hypot(this.heli.x-eye[0],this.heli.y-eye[1],this.heli.z-eye[2])<32){
+        // The departing aircraft can pass between the opening canopy and the chase camera.
+        foreground=Math.min(foreground,eyeDepth(this.heli)-9.5);
+      }
+      depthNear=Math.max(.15,Math.min(foreground,(clearance-12)*.12));
+    }
+    return {eye,target,depthNear,up:[Math.cos(v.yaw)*v.bank*.17,1,Math.sin(v.yaw)*v.bank*.17],
       fov:.85+.15*v.speed/68,offsetX:0,offsetY:0};
   }
 }

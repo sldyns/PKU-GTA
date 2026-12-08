@@ -115,7 +115,19 @@ test('jump respects a low ceiling and is unavailable during mounting or while ri
 });
 test('open flight and gliding gain depth precision while obstructed chase cameras retain near detail',()=>{
   const s=world();s.travelTo('east-lawn');board(s);s.heli.y=180;
-  assert.equal(s.camera().depthNear,2.2);s.airspace.blocked=()=>true;assert.equal(s.camera().depthNear,.15);
-  s.airspace.blocked=()=>false;s.heli.airborne=true;s.interact();assert.equal(s.camera().depthNear,2.2);
+  const flight=s.camera().depthNear;
+  assert.ok(flight>5&&flight<8);
+  s.airspace.blocked=()=>true;assert.equal(s.camera().depthNear,.15);
+  s.airspace.blocked=()=>false;s.airspace.roof=()=>179;assert.equal(s.camera().depthNear,.15);
+  s.airspace.roof=()=>-Infinity;s.heli.airborne=true;s.interact();
+  assert.ok(s.camera().depthNear<flight);
+  s.heli.x+=50;
+  for(const pitch of [-.75,0,.5]){
+    s.cameraPitch=pitch;
+    const {depthNear,eye,target}=s.camera(),aim=target.map((x,i)=>x-eye[i]);
+    const j=s.descent,center=[j.x,j.y,j.z];
+    const depth=aim.reduce((sum,n,i)=>sum+n*(center[i]-eye[i]),0)/Math.hypot(...aim);
+    assert.ok(depthNear>2.2&&depthNear<=depth-5+1e-9);
+  }
   s.descent.y=2;assert.equal(s.camera().depthNear,.15);
 });

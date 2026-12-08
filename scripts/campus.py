@@ -78,9 +78,11 @@ def libraries(bundle):
                               "scenePages=resolvePages(manifest,scenePageRecipe.map(page=>page.slice()));"
                               "for(const plan of (manifest===Y.SCENE_PACKAGE46?scenePages:[]).concat(surfaces))")
     near = "this.aspect,M.clamp(range*.012,.15,18),"
-    if runtime.count(near) != 1:
-        raise ValueError("Review campus projection before using game flight cameras.")
-    runtime = runtime.replace(near, "this.aspect,Math.max(camera.depthNear||0,M.clamp(range*.012,.15,18)),")
+    if runtime.count("this.cameraNear(camera,state,range)") != 1:
+        # Older paired campuses calculate this inline. Forward the same chase-camera constraint.
+        if runtime.count(near) != 1:
+            raise ValueError("Review campus projection before using game flight cameras.")
+        runtime = runtime.replace(near, "this.aspect,Math.max(camera.depthNear||0,M.clamp(range*.012,.15,18)),")
     # At the dry end of Alumni Bridge the radius can still reach the deck
     # while the centre is already beyond it. Wet footprint samples still
     # require the real walkable deck, including on both sides of the crossing.

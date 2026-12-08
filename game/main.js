@@ -214,7 +214,8 @@ function tick(now){
     if(cameraBlend){const t=Math.min(1,(now-cameraBlend.start)/300),ease=t*t*(3-2*t);
       for(const prop of ['eye','target'])camera[prop]=camera[prop].map((v,i)=>cameraBlend.from[prop][i]+(v-cameraBlend.from[prop][i])*ease);
       if(dynamicResolution)camera.fov=cameraBlend.from.fov+(camera.fov-cameraBlend.from.fov)*ease;
-      if(t===1)cameraBlend=null;
+      if(t<1)camera.depthNear=.15; // The blended eye can pass close to the vehicle during boarding or egress.
+      else cameraBlend=null;
     }
     lastCamera=camera;lastCameraMode=sim.mode;
     engine.render(camera,state);
