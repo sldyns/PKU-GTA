@@ -1,6 +1,5 @@
 // Query the real water meshes against the finished scene depth without waiting
 // for the GPU. The original planar capture and its projection travel together.
-import {ShoreReflection} from './shore-reflection.js';
 const vertex=`#version 300 es
 layout(location=0) in vec3 aPosition;layout(location=3) in mat4 iMatrix;
 uniform mat4 vp;uniform float depthBias;
@@ -13,7 +12,7 @@ function close(a,b,reach,cos,variableFov=false){
   return Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])<reach&&a[3]*b[3]+a[4]*b[4]+a[5]*b[5]>cos&&Math.hypot(a[9]-b[9],a[10]-b[10],a[11]-b[11])<.06;
 }
 export class GameMirror{
-  constructor(e){this.e=e;this.gl=e.gl;this.program=e.program(vertex,fragment);this.projection=new ShoreReflection(e);this.coverage={guard:.085};this.pending=[];this.pool=[];this.step=0;this.lastSeen=null;this.skipped=0;}
+  constructor(e){this.e=e;this.gl=e.gl;this.program=e.program(vertex,fragment);this.coverage={guard:.085};this.pending=[];this.pool=[];this.step=0;this.lastSeen=null;this.skipped=0;}
   poll(){
     const g=this.gl;
     while(this.pending.length&&g.getQueryParameter(this.pending[0].q,g.QUERY_RESULT_AVAILABLE)){
@@ -22,7 +21,7 @@ export class GameMirror{
   }
   // Extra pixels around the original-resolution capture let a turning camera
   // reproject the same shoreline for longer. refresh() tests its actual size.
-  guardBand(){return this.e.gameAdaptive?.20:.22;}
+  guardBand(){return this.e.gameAdaptive?.16:.15;}
   beginFrame(){
     this.coverage.guard=this.guardBand()+.015;
     this.poll();this.step++;
@@ -37,17 +36,15 @@ export class GameMirror{
     this.lastSeen=null;
     for(const {q} of this.pending)this.gl.deleteQuery(q);
     this.pending.length=0;
-    this.projection.valid=false;
   }
   canReproject(camera,s,visible){
     const height=camera.eye[1]-this.e.waterLevel;
     return visible.hasWater&&!s.distantDetail&&!s.isolate&&!s.explode&&!s.selected&&
-      height>0&&this.e.qualityPreset==='high'&&
-      (this.e.gameAdaptive||(s.firstPerson&&height<22));
+      height>0&&this.e.qualityPreset==='high';
   }
   sceneKey(c,s){
     const e=this.e;
-    return [e.gameAdaptive?null:c.fov,c.offsetX,c.offsetY,s.hour,s.season,s.weather,s.vegetation,s.people,
+    return [null,c.offsetX,c.offsetY,s.hour,s.season,s.weather,s.vegetation,s.people,
       e.waterLevel,e.daylightGrade,e.bucketIndexGeneration,e.canvas.width,e.canvas.height].join('/');
   }
   refresh(camera,s,live,key,shadowUpdated){
@@ -58,23 +55,23 @@ export class GameMirror{
     // Zoom and angular motion share the padded capture's margin. Acceleration
     // changes the chase camera FOV continuously, even when its heading is fixed.
     const slope=Math.tan(current[6]/2);
-    const zoom=e.gameAdaptive&&this.shorePose?Math.abs(slope-Math.tan(this.shorePose[6]/2)):0;
+    const zoom=this.shorePose?Math.abs(slope-Math.tan(this.shorePose[6]/2)):0;
     const turn=Math.atan(Math.max(0,.82*guard*slope-zoom));
     const reusable=live&&live.key===key&&live.target===target&&e.lastReflection>=0&&s.time>=live.when;
     const height=Math.max(0,camera.eye[1]-e.waterLevel);
-    const reach=e.gameAdaptive?Math.min(18,Math.max(2.2,height*.13)):1.4;
-    if(reusable&&close(this.shorePose,current,reach,Math.cos(turn),e.gameAdaptive)){
+    const reach=Math.min(18,Math.max(2.6,height*.14));
+    if(reusable&&close(this.shorePose,current,reach,Math.cos(turn),true)){
       const age=s.time-live.when,seen=this.lastSeen;
       // Frustum water may be entirely behind a building. Only extend a valid
       // capture inside its existing reprojection guard and on a fresh GPU result.
-      if(age<.85&&seen&&!seen.visible&&this.step-seen.index<=6&&close(seen.pose,current,.6,.99985))return false;
+      if(age<.85&&seen&&!seen.visible&&this.step-seen.index<=6&&close(seen.pose,current,.6,.99985)){this.still=false;return false;}
       // A still camera needs only animated scenery updates. Water ripples keep
       // running in the normal water pass. Avoid two heavy passes on the same frame.
       const still=close(this.shorePose,current,.001,.99999999);
-      const interval=e.gameAdaptive?(still?.55:.52):(still?.36:.39);
-      if(age<interval||shadowUpdated&&age<interval+.04)return false;
+      const interval=e.gameAdaptive?(still?.65:.55):(still?.38:.34);
+      if(age<interval||shadowUpdated&&age<interval+.04){this.still=still;return false;}
     }
-    this.shorePose=current;return true;
+    this.still=false;this.shorePose=current;return true;
   }
   needs(camera,s){
     if(s.distantDetail){this.capture=null;return true;}
@@ -115,5 +112,5 @@ export class GameMirror{
     }finally{g.endQuery(g.ANY_SAMPLES_PASSED_CONSERVATIVE);g.colorMask(true,true,true,true);g.depthMask(true);g.bindVertexArray(null);}
     this.pending.push({q,pose:current,index:this.step});
   }
-  dispose(){this.projection.dispose();const g=this.gl;for(const q of [...this.pool,...this.pending.map(p=>p.q)])g.deleteQuery(q);g.deleteProgram(this.program.p);}
+  dispose(){const g=this.gl;for(const q of [...this.pool,...this.pending.map(p=>p.q)])g.deleteQuery(q);g.deleteProgram(this.program.p);}
 }

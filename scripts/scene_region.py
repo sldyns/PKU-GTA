@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import json
 import struct
+import subprocess
 import sys
 
 # Reuse the authored west gate and bridge at full detail. Begin streaming the
@@ -19,26 +20,137 @@ def encode(value):
     return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode()
 
 
+def _unshuffle(raw, width):
+    if not width:
+        return raw
+    ordered = bytearray(len(raw))
+    offset = 0
+    for i in range(width):
+        length = (len(raw) + width - i - 1) // width
+        ordered[i::width] = raw[offset:offset + length]
+        offset += length
+    return ordered
+
+
 class Chunks:
     def __init__(self, source, descriptors):
         self.source = source
         self.descriptors = descriptors
         self.cache = OrderedDict()
+        self._pack_index = None
+        self._chunk_buckets = None
+        self._part_bytes = {}
+
+    def _load_pack_index(self):
+        if self._pack_index is not None:
+            return
+        self._pack_index = {}
+        self._chunk_buckets = {}
+        assets_dir = self.source.parents[1] if len(self.source.parents) >= 2 else self.source
+        for candidate in sorted(assets_dir.glob("data-*.js")):
+            head = candidate.read_text(encoding="utf-8", errors="ignore")
+            if 'YY.SCENE_PACKAGE46' not in head:
+                continue
+            pos = head.find('"transport":')
+            if pos < 0:
+                continue
+            tr, _ = json.JSONDecoder().raw_decode(head, pos + len('"transport":'))
+            for part in tr.get("parts", []):
+                off = 0
+                for e in part.get("entries", []):
+                    self._pack_index[e["index"]] = (part["file"], off, e["bytes"], e.get("codec", "legacy"))
+                    off += e["bytes"]
+            break
+        manifest_path = self.source / "manifest.json"
+        if manifest_path.is_file():
+            m = json.loads(manifest_path.read_bytes())
+            for b in m.get("buckets", []):
+                ci = b["data"]["chunk"]
+                self._chunk_buckets.setdefault(ci, []).append(b)
+
+    def _decode_from_pack(self, index, c):
+        self._load_pack_index()
+        entry = self._pack_index.get(index)
+        if not entry:
+            raise FileNotFoundError(f"Chunk not found on disk or in startup packs: {c['file']}")
+        part_file, off, size, codec = entry
+        if part_file not in self._part_bytes:
+            if len(self._part_bytes) >= 2:
+                self._part_bytes.clear()
+            self._part_bytes[part_file] = (self.source / part_file).read_bytes()
+        packed = self._part_bytes[part_file][off:off + size]
+        inflated = gzip.decompress(packed)
+        if codec == "legacy":
+            return _unshuffle(inflated, c["shuffle"])
+        delta_spec = {"gzip-u32x8-zigzag-v1": (4, 8), "gzip-u32-zigzag-v1": (4, 1), "gzip-u16-zigzag-v1": (2, 1)}
+        if codec in delta_spec:
+            unit, lanes = delta_spec[codec]
+            unshuffled = _unshuffle(inflated, unit * lanes)
+            fmt = "<H" if unit == 2 else "<I"
+            arr = array("H" if unit == 2 else "I")
+            arr.frombytes(unshuffled)
+            if sys.byteorder != "little":
+                arr.byteswap()
+            mask = 0xFFFF if unit == 2 else 0xFFFFFFFF
+            prev = [0] * lanes
+            for i in range(len(arr)):
+                z = arr[i]
+                lane = i % lanes
+                v = (prev[lane] + ((z >> 1) ^ -(z & 1))) & mask
+                arr[i] = v
+                prev[lane] = v
+            if sys.byteorder != "little":
+                arr.byteswap()
+            return bytearray(arr.tobytes())
+        if codec == "gzip-instance-columns-v1":
+            unshuffled = _unshuffle(inflated, 4)
+            words = array("I")
+            words.frombytes(unshuffled)
+            if sys.byteorder != "little":
+                words.byteswap()
+            for b in self._chunk_buckets.get(index, ()):
+                rows = b["count"]
+                if rows <= 1:
+                    continue
+                for r, width in ((b["data"], 28), (b["spatial"], 5)):
+                    start = r["offset"] // 4
+                    length = r["length"]
+                    src = words[start:start + length]
+                    for col in range(width):
+                        col_base = col * rows
+                        for j in range(rows):
+                            words[start + j * width + col] = src[col_base + j]
+            if sys.byteorder != "little":
+                words.byteswap()
+            return bytearray(words.tobytes())
+        if codec == "gzip-meshopt-attributes-v1":
+            alt = c["alternative"]
+            decoder_js = (self.source / "meshopt_decoder.js").resolve().as_uri()
+            js = (
+                f"import {{MeshoptDecoder}} from {json.dumps(decoder_js)};"
+                f"await MeshoptDecoder.ready;"
+                f"const enc=new Uint8Array(Buffer.concat(await Array.fromAsync(process.stdin)));"
+                f"const out=new Uint8Array({c['rawBytes']});"
+                f"MeshoptDecoder.decodeVertexBuffer(out,{alt['count']},{alt['stride']},enc);"
+                f"process.stdout.write(Buffer.from(out));"
+            )
+            res = subprocess.run(["node", "--input-type=module", "-e", js], input=inflated, stdout=subprocess.PIPE, check=True)
+            return bytearray(res.stdout)
+        raise ValueError(f"Unsupported startup pack codec: {codec}")
 
     def read(self, ref, unit):
         index = ref["chunk"]
         if index not in self.cache:
             c = self.descriptors[index]
-            raw = gzip.decompress((self.source / c["file"]).read_bytes())
-            if c["shuffle"]:
-                width = c["shuffle"]
-                ordered = bytearray(len(raw))
-                offset = 0
-                for i in range(width):
-                    length = (len(raw) + width - i - 1) // width
-                    ordered[i::width] = raw[offset:offset + length]
-                    offset += length
-                raw = ordered
+            path = self.source / c["file"]
+            if not path.is_file():
+                alt = Path(__file__).resolve().parents[1].with_name("pku") / "app/assets/runtime-v46/scene" / c["file"]
+                if alt.is_file():
+                    path = alt
+            if path.is_file():
+                raw = _unshuffle(gzip.decompress(path.read_bytes()), c["shuffle"])
+            else:
+                raw = self._decode_from_pack(index, c)
             if len(raw) != c["rawBytes"] or hashlib.sha256(raw).hexdigest() != c["sha256"]:
                 raise ValueError(f"Starter source chunk failed verification: {c['file']}")
             self.cache[index] = raw
@@ -186,11 +298,11 @@ def west_transport(target, packet):
     return {"version": 1, "sourceHash": packet["sourceHash"], "parts": parts}
 
 
-def build_west(source: Path, target: Path, lod_source=None):
+def build_west(source: Path, target: Path, lod_source=None, chunk_source=None, keep_chunks=True):
     m = json.loads((source / "manifest.json").read_bytes())
     source_meshes = m["meshes"]
     packed = Packed(target)
-    chunks = Chunks(source, m["chunks"])
+    chunks = Chunks(chunk_source or source, m["chunks"])
     selected = []
     for order, b in sorted(enumerate(m["buckets"]), key=lambda item: item[1]["spatial"]["chunk"]):
         spatial = chunks.read(b["spatial"], 4)
@@ -260,6 +372,9 @@ def build_west(source: Path, target: Path, lod_source=None):
         "lod": region_lod(m["sourceHash"], meshes, lod_source, target),
     }
     packet["transport"] = west_transport(target, packet)
+    if not keep_chunks:
+        for c in packed.chunks:
+            (target / c["file"]).unlink(missing_ok=True)
     blob = gzip.compress(encode(packet), compresslevel=6, mtime=0)
     stem = "game-west-" + hashlib.sha256(blob).hexdigest()[:16] + ".json.gz"
     (target / stem).write_bytes(blob)

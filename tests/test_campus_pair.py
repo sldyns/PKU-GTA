@@ -56,3 +56,14 @@ class CampusPairTest(unittest.TestCase):
             model.write_bytes(b'edit')
             with self.assertRaisesRegex(ValueError, 'visitor.glb'):
                 campus.verify_actor_sources(root, root)
+
+    def test_libraries_extracts_hooks_runtime_without_regex_surgery(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp) / 'app-test.js'
+            runtime = 'var YY=YY||{};(function(Y){const Core=Y.YanyuanCore;Core.Hooks={configure(){}};})(YY);'
+            bundle.write_text(runtime + campus.MARKER + 'console.log(1);})(YY);')
+            self.assertEqual(campus.libraries(bundle), runtime)
+            bad = Path(tmp) / 'app-nohooks.js'
+            bad.write_text('var YY=YY||{};' + campus.MARKER + 'console.log(1);})(YY);')
+            with self.assertRaisesRegex(ValueError, 'YanyuanCore.Hooks'):
+                campus.libraries(bad)

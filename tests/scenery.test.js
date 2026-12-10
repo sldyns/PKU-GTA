@@ -8,6 +8,8 @@ import {Actors} from '../game/actors.js';
 import {shoreWindow} from '../game/shore-reflection.js';
 import {TerrainRanges} from '../game/terrain.js';
 import {Scenery} from '../game/scenery.js';
+import {ActorShadow} from '../game/actor-shadow.js';
+import {YanyuanCore,configureGameHooks,isAlumniBridgeWaterClear} from '../game/yanyuan-core.js';
 
 test('a wall hides only a fully covered box behind it',()=>{
   const walls=new Occlusion(new Float32Array([-1.5,-1.5,3, 1.5,-1.5,3, 1.5,1.5,3, -1.5,1.5,3]));
@@ -155,6 +157,36 @@ test('a moving flight camera can reuse a reflection through small FOV changes',(
   assert.ok(m.refresh({...camera,fov:1.4},{time:12.2},live,key,false));
 });
 
+test('clear-mode walking shore camera reuses reflections through smooth FOV changes',()=>{
+  const m=Object.create(GameMirror.prototype),target={w:640,h:500};
+  m.e={waterLevel:0,aspect:1.28,qualityPreset:'high',gameAdaptive:false,
+    reflectTarget:target,probeTarget:{w:896,h:700},canvas:{width:860,height:680},lastReflection:12};
+  const camera={eye:[0,2,0],target:[0,1.5,-10],fov:.85},s={firstPerson:true,time:12};
+  const key=m.sceneKey(camera,s),live={when:12,key,target};
+  const changed={eye:[0,2,-.2],target:[0,1.5,-10.2],fov:.89};
+  assert.ok(m.canReproject(camera,s,{hasWater:true}));
+  assert.ok(m.refresh(camera,s,null,key,false));
+  assert.equal(m.sceneKey(changed,s),key);
+  assert.equal(m.refresh(changed,{...s,time:12.2},live,key,false),false);
+  assert.ok(m.refresh({...camera,fov:1.4},{...s,time:12.2},live,key,false));
+});
+
+test('multi-instance tree bucket scales LOD per instance despite a large outlier',()=>{
+  const scenery=Object.assign(Object.create(Scenery.prototype),{records:{},byBucket:new WeakMap(),views:[],buffer:{},levels:new Uint8Array(0),scratch:new Float32Array(0)});
+  const data=new Float32Array(56),spatial=new Float32Array(10);
+  // Instance 0: 40x giant outlier far away; Instance 1: normal 10x tree at 50m
+  data[0]=40; data[14]=-900;
+  data[28]=10; data[42]=-50;
+  spatial.set([0,0,-900,25,0, 0,0,-50,6,0]);
+  const mid={vertexCount:2000},far={vertexCount:1000};
+  const tree={qualityRole:'tree',uniformMaterial:6,resource:{hash:'t'},count:2,data,spatial,lodViews:[{vertexCount:4000},mid,far]};
+  const parts=scenery.select(tree,{slot:0,state:{},lodEye:[0,0,0],focal:880},2,{data,used:0});
+  assert.ok(parts);
+  // Instance 0 at 900m -> far; Instance 1 at 50m -> mid (not pinned to LOD0 by the 40x outlier!)
+  assert.equal(parts.length,2);
+  assert.deepEqual(parts.map(p=>p.b.vertexCount).sort((a,b)=>a-b),[1000,2000]);
+});
+
 test('ground shadow masks stay separate on foot and combine while riding',()=>{
   const bike={ground:true,x:0,z:0},person={ground:true,x:1,z:0};
   const gl={isEnabled:()=>false,disable(){},enable(){},bindVertexArray(){},activeTexture(){}};
@@ -172,4 +204,104 @@ test('ground shadow masks stay separate on foot and combine while riding',()=>{
   actors.engine.lighting.direct=0;
   actors.prepareMain(null,eye,{mode:'foot'});
   assert.deepEqual(receivers,[]);
+});
+
+test('YanyuanCore.Hooks configures game options and Alumni Bridge water clear predicate',()=>{
+  const cfg=configureGameHooks({gameBackgroundLoad:false,gameCrowd:true,defaultDepth:false,lazyPages:true});
+  assert.ok(cfg);
+  assert.equal(cfg.gameCrowd,true);
+  assert.equal(cfg.defaultDepth,false);
+  assert.equal(cfg.lazyPages,true);
+  assert.deepEqual(YanyuanCore.Hooks.contextOptions({defaultDepth:undefined}).depth,false);
+  const f={properties:{kind:'water',pickId:35},geometry:{type:'Polygon',coordinates:[[[-420,-146],[-410,-146],[-410,-143],[-420,-143],[-420,-146]]]}};
+  const F={inside:(p)=>p[0]>=-420&&p[0]<=-410&&p[1]>=-146&&p[1]<=-143};
+  // At Alumni Bridge west landing (-414.986, -144.656), outside polygon -> clear if footprintSamples clear
+  const outside={properties:{kind:'water',pickId:35},geometry:{type:'Polygon',coordinates:[]}};
+  const F2={inside:()=>false};
+  assert.equal(YanyuanCore.Hooks.isWaterLandingClear(outside,[-414.986,-144.656],0.2,F2,()=>false,()=>true),false);
+  assert.equal(isAlumniBridgeWaterClear(null),false);
+  assert.equal(isAlumniBridgeWaterClear(outside,null),false);
+  assert.equal(isAlumniBridgeWaterClear({properties:{kind:'road'}},[0,0]),false);
+});
+
+test('ActorShadow caches stationary idle FBO across time and rebuilds on quantized gait phase',()=>{
+  let captures=0;
+  const shadow=Object.create(ActorShadow.prototype);
+  shadow.ground=[{size:384,elevations:new Float32Array(25)}];
+  shadow.receivers=[];
+  shadow.capture=()=>{captures++;};
+  const clip={getClip:()=>({duration:1})};
+  const walkAction={time:0,...clip};
+  const actors={
+    lastTime:0,
+    engine:{sun:[0.4,0.8,0.4],lighting:{direct:1}},
+    player:{weight:0,runWeight:0,walk:walkAction,run:null,landImpact:0},
+    place(){},paint(){},
+  };
+  const walker={footSurface:()=>3.2};
+  const caster={x:0,y:0,z:0,yaw:0.5,pitch:0,bank:0,m:{}};
+  shadow.prepareGround(actors,[caster],walker,0);
+  assert.equal(captures,1);
+  // First receiver call must sample actual ground footSurface elevations (~3.214), never stay zeroed
+  assert.ok(Math.abs(shadow.ground[0].elevations[0]-3.214)<1e-4);
+  assert.ok(Math.abs(shadow.ground[0].elevations[24]-3.214)<1e-4);
+  // Idle: advancing wall-clock lastTime must NOT rebuild shadow FBO
+  actors.lastTime=1.5;
+  shadow.prepareGround(actors,[caster],walker,0);
+  assert.equal(captures,1);
+  // Walking: same quantized gait phase (0/16) keeps cache; advancing stride phase triggers rebuild
+  actors.player.weight=1;
+  walkAction.time=0.01;
+  shadow.prepareGround(actors,[caster],walker,0);
+  assert.equal(captures,2);
+  walkAction.time=0.02;
+  shadow.prepareGround(actors,[caster],walker,0);
+  assert.equal(captures,2);
+  walkAction.time=0.25;
+  shadow.prepareGround(actors,[caster],walker,0);
+  assert.equal(captures,3);
+});
+
+test('ActorShadow aircraft receiver samples surface and combo bike cache avoids bit-packing collisions and tracks LOD swaps',()=>{
+  let captures=0;
+  const shadow=Object.create(ActorShadow.prototype);
+  shadow.ground=[{size:384,elevations:new Float32Array(25)}];
+  shadow.aircraft={size:256,elevations:new Float32Array(25)};
+  shadow.receivers=[];
+  shadow.capture=()=>{captures++;};
+  const bikeLod0={steer:-1/24,crank:0,footPush:0};
+  const bikeLod1={steer:-1/24,crank:0,footPush:0};
+  const actors={
+    lastTime:0,
+    engine:{sun:[0.4,0.8,0.4],lighting:{direct:1}},
+    models:{heli2:{},bike2:{}},
+    player:{weight:0,runWeight:0,walk:{time:0,getClip:()=>({duration:1})},run:null,landImpact:0},
+    poseVehicle(){},place(){},paint(){},
+  };
+  const walker={footSurface:()=>1,surface:()=>5};
+  // Aircraft first call samples w.surface() + 0.055 = 5.055
+  shadow.prepareAircraft(actors,{x:10,y:15,z:20,yaw:0,bank:0,pitch:0,rotor:0.2,phase:0},actors.models.heli2,walker);
+  assert.equal(captures,1);
+  assert.ok(Math.abs(shadow.aircraft.elevations[0]-5.055)<1e-4);
+  // Combo bike+rider: negative steer vs crank>=16 must never collide, and LOD v.m swap rebuilds
+  const bike={x:0,y:0,z:0,yaw:0,pitch:0,bank:0,bike:true,m:bikeLod0};
+  const rider={x:0,y:0,z:0,yaw:0,pitch:0,bank:0,bike:false,m:{}};
+  shadow.prepareGround(actors,[bike,rider],walker,0);
+  assert.equal(captures,2);
+  // Same pose & model -> cached
+  shadow.prepareGround(actors,[bike,rider],walker,0);
+  assert.equal(captures,2);
+  // Previously colliding state (steer=-2/24, crank=16) MUST rebuild
+  bikeLod0.steer=-2/24;bikeLod0.crank=16;
+  shadow.prepareGround(actors,[bike,rider],walker,0);
+  assert.equal(captures,3);
+  // Changing footPush MUST rebuild
+  bikeLod0.footPush=1;
+  shadow.prepareGround(actors,[bike,rider],walker,0);
+  assert.equal(captures,4);
+  // Swapping bike LOD model v.m while stationary MUST rebuild
+  bikeLod1.steer=bikeLod0.steer;bikeLod1.crank=bikeLod0.crank;bikeLod1.footPush=bikeLod0.footPush;
+  bike.m=bikeLod1;
+  shadow.prepareGround(actors,[bike,rider],walker,0);
+  assert.equal(captures,5);
 });

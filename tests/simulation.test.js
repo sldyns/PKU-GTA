@@ -87,11 +87,11 @@ test('brake, plant the right foot, then push the bike backwards without moving i
   const s=world();board(s);advance(s,1,{forward:1});const b=s.bike;
   while(b.speed>0)s.step(.01,{...idle,forward:-1});
   const [x,z]=s.position,crank=b.crank,yaw=b.yaw,wheel=b.phase;
-  advance(s,.35,{forward:-1});assert.deepEqual(s.position,[x,z]);
+  advance(s,.16,{forward:-1});assert.deepEqual(s.position,[x,z]);
   advance(s,1.4,{forward:-1});
   const back=(x-b.x)*Math.sin(yaw)-(z-b.z)*Math.cos(yaw);
-  assert.ok(back>.7&&back<1.5);assert.ok(b.footPush>.98&&b.phase<wheel);assert.equal(b.crank,crank);
-  advance(s,.4);assert.equal(b.speed,0);
+  assert.ok(back>1.5&&back<3.4);assert.ok(b.footPush>.95&&b.phase<wheel);assert.equal(b.crank,crank);
+  advance(s,.6);assert.equal(b.speed,0);assert.ok(b.idleStand>.9,'stationary rider puts foot down');assert.ok(b.bank>.04,'bike leans slightly toward planted foot');
   s.walker.tryStep=()=>false;const parked=[...s.position];advance(s,1,{forward:-1});assert.deepEqual(s.position,parked);
 });
 test('bike sprint increases acceleration and top speed, consumes stamina and releases cleanly',()=>{
@@ -130,4 +130,65 @@ test('open flight and gliding gain depth precision while obstructed chase camera
     assert.ok(depthNear>2.2&&depthNear<=depth-5+1e-9);
   }
   s.descent.y=2;assert.equal(s.camera().depthNear,.15);
+});
+test('camera presets, wheel zoom, jump buffer, bike summon/handbrake, and heli strafe work cleanly',()=>{
+  const s=world();
+  assert.equal(s.isFirstPersonView(),false);
+  assert.equal(s.cycleCamera(),'close');
+  assert.equal(s.cycleCamera(),'wide');
+  assert.equal(s.cycleCamera(),'first');
+  assert.equal(s.isFirstPersonView(),true);
+  s.zoomCamera(.1);assert.equal(s.cameraPreset,'close');
+  assert.equal(s.cycleCamera(),'wide');assert.equal(s.cycleCamera(),'first');assert.equal(s.cycleCamera(),'standard');
+
+  // Jump input buffer launches right on touchdown & triggers landing impact
+  s.startJump();advance(s,.70);s.startJump();advance(s,.20);
+  assert.ok(s.jump&&s.justLanded>=0,'buffered jump launches smoothly');
+  advance(s,1);assert.equal(s.jump,null);
+
+  // Bike summon, braking & coasting flags, parked lean
+  s.travelTo('jingyuan');assert.ok(s.summonBike());
+  assert.ok(Math.hypot(s.bike.x-s.position[0],s.bike.z-s.position[1])<=4.2);
+  board(s);assert.equal(s.mode,'bike');
+  advance(s,1.2,{forward:1});advance(s,.1,{});assert.equal(s.bike.coasting,true);
+  advance(s,.1,{brake:true});assert.equal(s.bike.braking,true);
+  while(s.bike.speed>0)s.step(.01,{...idle,brake:true});
+  assert.equal(s.bike.speed,0);
+  board(s);advance(s,.5);assert.ok(s.bike.bank<-.05,'parked bike rests on kickstand');
+
+  // Heli lateral strafe & Shift turbo cruise + new landmarks
+  assert.ok(PLACES.jingyuan&&PLACES.library&&PLACES.yannan);
+  s.travelTo('east-lawn');board(s);advance(s,2,{lift:1});
+  const sx=s.heli.x,sz=s.heli.z;
+  advance(s,1,{strafe:1});
+  assert.ok(Math.hypot(s.heli.x-sx,s.heli.z-sz)>3,'helicopter strafes laterally');
+  advance(s,3.5,{forward:1,run:true});
+  assert.ok(s.heli.speed>37,'helicopter Shift turbo surpasses 37 m/s default cruise');
+});
+test('on-foot sprint uses winded hysteresis and smooths speed transitions without oscillation',()=>{
+  const s=world();s.walker.thirdCamera=()=>({eye:[0,2,4],target:[0,1,0],depthNear:.15,up:[0,1,0],fov:.85,offsetX:0,offsetY:0});
+  const dt=1/60,speeds=[],fovs=[];
+  let sawWinded=false,wasWinded=false,prevWindedSpeed=Infinity;
+  for(let i=0;i<Math.round(25/dt);i++){
+    const prevWinded=s.footWinded,prevStamina=s.stamina;
+    s.step(dt,{...idle,forward:1,run:true});
+    speeds.push(s.groundSpeed);
+    fovs.push(s.camera().fov);
+    if(s.stamina<=.02)assert.equal(s.footWinded,true);
+    if(s.footWinded){
+      sawWinded=true;
+      if(wasWinded)assert.ok(s.groundSpeed<=prevWindedSpeed+1e-6,'winded speed must decrease smoothly without bouncing');
+      wasWinded=true;prevWindedSpeed=s.groundSpeed;
+    }else{
+      if(sawWinded&&prevWinded)assert.ok(prevStamina>=.22,'sprint only resumes once stamina recovers to 0.22');
+      wasWinded=false;prevWindedSpeed=Infinity;
+    }
+  }
+  assert.ok(sawWinded,'stamina depletion triggers winded state');
+  assert.ok(Math.max(...speeds)>8.3,'reaches full sprint speed smoothly');
+  for(let i=1;i<speeds.length;i++){
+    assert.ok(Math.abs(speeds[i]-speeds[i-1])<=2.5,`speed step ${speeds[i-1].toFixed(2)} -> ${speeds[i].toFixed(2)} must stay smooth`);
+    assert.ok(fovs[i]>=.85-1e-6&&fovs[i]<=.90+1e-6);
+    assert.ok(Math.abs(fovs[i]-fovs[i-1])<=.015,`FOV jump ${fovs[i-1].toFixed(4)} -> ${fovs[i].toFixed(4)} must stay smooth`);
+  }
 });

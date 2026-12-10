@@ -10,13 +10,22 @@ import {MeshoptSimplifier as simplify} from 'meshoptimizer';
 const localUrl=path=>pathToFileURL(resolve(path)+sep);
 const directory=process.argv[2]?localUrl(process.argv[2]):new URL('../campus/assets/runtime/scene/',import.meta.url);
 const output=process.argv[3]?localUrl(process.argv[3]):new URL('../art/scenery/',import.meta.url);
+const chunkDirectory=process.argv[4]?localUrl(process.argv[4]):directory;
 const manifest=JSON.parse(await readFile(new URL('manifest.json',directory)));
 const {meshes,buckets,chunks}=manifest;
-const frequency=new Map(),cache=new Map();
-for(const b of buckets)frequency.set(b.mesh,(frequency.get(b.mesh)||0)+b.count);
+const frequency=new Map(),cache=new Map(),exemptMeshes=new Set(),nonExemptMeshes=new Set();
+const keepPrecision=k=>k.includes('-pond-ground-cut-')||/^(?:ground-plate|geographic-basemap|campus-land|mapped-green|lawn-|roads-|footpaths-|road-plazas|water-edge|site-verge-campus-|site-walk-campus-)/.test(k);
+for(const b of buckets){
+  frequency.set(b.mesh,(frequency.get(b.mesh)||0)+b.count);
+  if(keepPrecision(b.key||''))exemptMeshes.add(b.mesh);
+  else nonExemptMeshes.add(b.mesh);
+}
 async function chunk(index){
   if(cache.has(index))return cache.get(index);
-  const c=chunks[index],compressed=await readFile(new URL(c.file,directory));
+  const c=chunks[index];
+  let compressed;
+  try{compressed=await readFile(new URL(c.file,directory));}
+  catch{compressed=await readFile(new URL(c.file,chunkDirectory));}
   let raw=gunzipSync(compressed);
   if(c.shuffle){
     const bytes=Buffer.allocUnsafe(raw.length);let i=0;
@@ -31,7 +40,7 @@ await simplify.ready;
 const records={},parts=[],partsByHash=new Map();let bytes=0;
 for(const [i,count] of [...frequency].sort(([a],[b])=>meshes[a].buffer.chunk-meshes[b].buffer.chunk)){
   const m=meshes[i];
-  if(m.vertexCount<180||m.vertexCount*count<45000||m.buffer.length!==m.uniqueVertexCount*8)continue;
+  if((exemptMeshes.has(i)&&!nonExemptMeshes.has(i))||m.vertexCount<180||m.vertexCount*count<12000||m.buffer.length!==m.uniqueVertexCount*8)continue;
   const v=await chunk(m.buffer.chunk);
   const points=new Float32Array(v.buffer,v.byteOffset+m.buffer.offset,m.buffer.length);
   let indices;
@@ -107,7 +116,7 @@ for(const b of [...buckets].sort((a,b)=>Math.floor(Math.log2(cost(a)))-Math.floo
     for(let i=0;i<unique.length;i++)points.set(v.subarray(unique[i]*8,unique[i]*8+8),i*8);
     geometry={points,indices:Uint32Array.from(local),n:unique.length};decodedMeshes.set(b.mesh,geometry);
   }
-  if(geometry.n*b.count>18000||vertices+geometry.n*b.count>1700000)continue;
+  if(geometry.n*b.count>18000||vertices+geometry.n*b.count>2400000)continue;
   const cellX=Math.floor((box[0]+box[3])/112),cellZ=Math.floor((box[2]+box[5])/112);
   const error=reduced?lod[3]*scale:0,band=error>.18?2:error>.06?1:0,key=cellX+','+cellZ+','+band;
   let group=sites.get(key);
@@ -149,11 +158,12 @@ function addFace(poly,area){
 const sourceTriangles=new Map();
 for(const b of [...buckets].sort((a,b)=>a.data.chunk-b.data.chunk)){
   const m=meshes[b.mesh];
-  if(b.lods||records[m.hash]||b.count>650||m.vertexCount*b.count>49000||m.buffer.length!==m.uniqueVertexCount*8)continue;
+  const bigBox=(b.key==='box'||b.key==='v30-box')&&m.vertexCount===36;
+  if(b.lods||(!bigBox&&(b.count>650||m.vertexCount*b.count>49000))||m.buffer.length!==m.uniqueVertexCount*8)continue;
   const raw=await chunk(b.data.chunk),d=new Float32Array(raw.buffer,raw.byteOffset+b.data.offset,b.data.length);
   let tris=sourceTriangles.get(b.mesh);
   for(let j=0;j<d.length;j+=28){
-    if(d[j+21]<1||d[j+21]>899||d[j+22]!==0||excluded.has(d[j+20])||d[j+19]<0||d[j+20]===38)continue;
+    if(d[j+21]<1||d[j+21]>899||d[j+22]!==0||excluded.has(d[j+20])||d[j+19]<0||d[j+20]===38||(bigBox&&d[j+20]===6))continue;
     if(!tris){
       const v=await chunk(m.buffer.chunk),p=new Float32Array(v.buffer,v.byteOffset+m.buffer.offset,m.buffer.length);
       let ix=null;if(m.indices){const k=await chunk(m.indices.chunk),Type=m.indexType==='uint16'?Uint16Array:Uint32Array;ix=new Type(k.buffer,k.byteOffset+m.indices.offset,m.vertexCount);}
@@ -164,7 +174,7 @@ for(const b of [...buckets].sort((a,b)=>a.data.chunk-b.data.chunk)){
     for(const triangle of tris){
       const pts=triangle.map(([x,y,z])=>[0,1,2].map(k=>x*d[j+k]+y*d[j+4+k]+z*d[j+8+k]+d[j+12+k]));
       const norm=cross(sub(pts[1],pts[0]),sub(pts[2],pts[0])),area=Math.hypot(...norm)*.5;
-      if(area<7||area>2300||Math.max(...pts.map((p,i)=>Math.hypot(...sub(p,pts[(i+1)%3]))))>110)continue;
+      if(area<(bigBox?16:7)||area>2300||Math.max(...pts.map((p,i)=>Math.hypot(...sub(p,pts[(i+1)%3]))))>110)continue;
       const face={pts,n:norm.map(v=>v/(2*area)),area};let paired=false;
       for(let k=0;k<3;k++){
         const a=pts[k],b=pts[(k+1)%3],c=pts[(k+2)%3],other=edges.get(b+'|'+a);
