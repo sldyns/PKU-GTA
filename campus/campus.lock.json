@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/sldyns/PKU-3D",
-  "checkoutHeadAtImport": "fd1ba21ea99d9c2028b2df19093652d9f8e193ce",
+  "checkoutHeadAtImport": "784345b13ac8446c6e41383c2938e74aca163291",
   "version": "2.1.0",
   "sceneSourceHash": "300e72d0fd3d950c308ba498f982233e3191ca9d9831d81531b3401d486fa02d",
   "scripts": [
@@ -112,7 +112,7 @@
     "assets/runtime/scene/startup-7934adcd42d31396aec0984f.bin": "7934adcd42d31396aec0984f80f4ee6f8318daf80f993af3b32769e1706b442d",
     "assets/runtime/scene/startup-985f3f92de9fd46154831903.bin": "985f3f92de9fd461548319033462a3ad8b7b5bbdc03ffd2a83e93eef74c4562f",
     "assets/runtime/scenery/catalog.json": "a72d8651ccebd538819334688aefbd13e73aa009493e7feaacd81d8ee5e19876",
-    "assets/runtime/scenery/districts-v3.bin.gz": "510a25ae3a1d53459f91182a54654362e6dac6f22fcc1468173c31b3ae37da62",
+    "assets/runtime/scenery/districts-v3.bin.gz": "2200d079e1e5a83cd36bb887ce258d5a66e701e3f0ac33f3c3d329ef79b3364b",
     "assets/runtime/scenery/districts.json": "bb324a4eb626b04d07264b3c6518f1d35ae3f4dac1d130e1cd03efeb149658e1",
     "assets/runtime/scenery/indices-v3.bin.gz": "024e89fc7ea08972c00b76701c59a38063533b99005e5dee154c012ada2e4960",
     "assets/runtime/scenery/terrain.json": "fa64fcb45df712c29b6052c732b9b7944dfebde8b03349ed3050a1e71b46fba1",
