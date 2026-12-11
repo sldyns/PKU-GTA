@@ -21,7 +21,8 @@ function loadMeshopt() {
   if (fs.existsSync(vendored)) {
     const ctx = { WebAssembly, Uint8Array, Uint16Array, Uint32Array, Int8Array, Int16Array, Int32Array, Float32Array, ArrayBuffer, DataView, Math, Promise, console, Error };
     ctx.globalThis = ctx;
-    vm.runInNewContext(fs.readFileSync(vendored, 'utf8') + '\nthis.MeshoptDecoder = MeshoptDecoder;', ctx, { filename: vendored });
+    const src = fs.readFileSync(vendored, 'utf8').replace(/\bexport\s*\{[^}]*\}\s*;?\s*$/, '');
+    vm.runInNewContext(src + '\nthis.MeshoptDecoder = MeshoptDecoder;', ctx, { filename: vendored });
     return { MeshoptDecoder: ctx.MeshoptDecoder };
   }
   throw new Error('meshoptimizer not found');
