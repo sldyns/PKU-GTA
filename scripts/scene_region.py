@@ -58,7 +58,7 @@ class Chunks:
             for part in tr.get("parts", []):
                 off = 0
                 for e in part.get("entries", []):
-                    self._pack_index[e["index"]] = (part["file"], off, e["bytes"], e.get("codec", "legacy"))
+                    self._pack_index[e["index"]] = (part["file"], off, e["bytes"], e.get("codec", "legacy"), e.get("sha256"))
                     off += e["bytes"]
             break
         manifest_path = self.source / "manifest.json"
@@ -73,15 +73,21 @@ class Chunks:
         entry = self._pack_index.get(index)
         if not entry:
             raise FileNotFoundError(f"Chunk not found on disk or in startup packs: {c['file']}")
-        part_file, off, size, codec = entry
+        part_file, off, size, codec, entry_sha = entry
         if part_file not in self._part_bytes:
             if len(self._part_bytes) >= 2:
                 self._part_bytes.clear()
             self._part_bytes[part_file] = (self.source / part_file).read_bytes()
         packed = self._part_bytes[part_file][off:off + size]
+        if codec in ("gzip-meshopt-q3", "gzip-inst-v3"):
+            if entry_sha and hashlib.sha256(packed).hexdigest() != entry_sha:
+                raise ValueError(f"Starter v3 chunk hash mismatch: {c['file']}")
+            decoder = Path(__file__).resolve().parents[1].with_name("pku") / "scripts/decode-v3-chunk.cjs"
+            res = subprocess.run(["node", str(decoder), codec], input=packed, stdout=subprocess.PIPE, check=True)
+            return bytearray(res.stdout), (codec == "gzip-meshopt-q3")
         inflated = gzip.decompress(packed)
         if codec == "legacy":
-            return _unshuffle(inflated, c["shuffle"])
+            return _unshuffle(inflated, c["shuffle"]), False
         delta_spec = {"gzip-u32x8-zigzag-v1": (4, 8), "gzip-u32-zigzag-v1": (4, 1), "gzip-u16-zigzag-v1": (2, 1)}
         if codec in delta_spec:
             unit, lanes = delta_spec[codec]
@@ -101,7 +107,7 @@ class Chunks:
                 prev[lane] = v
             if sys.byteorder != "little":
                 arr.byteswap()
-            return bytearray(arr.tobytes())
+            return bytearray(arr.tobytes()), False
         if codec == "gzip-instance-columns-v1":
             unshuffled = _unshuffle(inflated, 4)
             words = array("I")
@@ -122,7 +128,7 @@ class Chunks:
                             words[start + j * width + col] = src[col_base + j]
             if sys.byteorder != "little":
                 words.byteswap()
-            return bytearray(words.tobytes())
+            return bytearray(words.tobytes()), False
         if codec == "gzip-meshopt-attributes-v1":
             alt = c["alternative"]
             decoder_js = (self.source / "meshopt_decoder.js").resolve().as_uri()
@@ -135,7 +141,7 @@ class Chunks:
                 f"process.stdout.write(Buffer.from(out));"
             )
             res = subprocess.run(["node", "--input-type=module", "-e", js], input=inflated, stdout=subprocess.PIPE, check=True)
-            return bytearray(res.stdout)
+            return bytearray(res.stdout), False
         raise ValueError(f"Unsupported startup pack codec: {codec}")
 
     def read(self, ref, unit):
@@ -147,11 +153,12 @@ class Chunks:
                 alt = Path(__file__).resolve().parents[1].with_name("pku") / "app/assets/runtime-v46/scene" / c["file"]
                 if alt.is_file():
                     path = alt
+            skip_raw_sha = False
             if path.is_file():
                 raw = _unshuffle(gzip.decompress(path.read_bytes()), c["shuffle"])
             else:
-                raw = self._decode_from_pack(index, c)
-            if len(raw) != c["rawBytes"] or hashlib.sha256(raw).hexdigest() != c["sha256"]:
+                raw, skip_raw_sha = self._decode_from_pack(index, c)
+            if len(raw) != c["rawBytes"] or (not skip_raw_sha and hashlib.sha256(raw).hexdigest() != c["sha256"]):
                 raise ValueError(f"Starter source chunk failed verification: {c['file']}")
             self.cache[index] = raw
             if len(self.cache) > 12:
