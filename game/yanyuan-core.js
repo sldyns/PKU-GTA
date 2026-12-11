@@ -5,7 +5,14 @@ let core=globalThis.YY?.YanyuanCore;
 if(!core&&typeof process==='object'&&process.versions?.node){
  const [{readFileSync,existsSync},vm]=await Promise.all([import('node:fs'),import('node:vm')]);
  globalThis.YY=globalThis.YY||{};
- const files=['rhi.js','occlusion.js','terrain-ranges.js','districts.js','scenery-pipeline.js','hooks.js'];
+ const files=[
+  ['rhi.js','Core.RHI='],
+  ['occlusion.js','Core.Occlusion='],
+  ['terrain-ranges.js','Core.TerrainRanges='],
+  ['districts.js','Core.Districts='],
+  ['scenery-pipeline.js','Core.SceneryPipeline='],
+  ['hooks.js','Core.Hooks='],
+ ];
  const assets=new URL('../campus/assets/',import.meta.url);
  const manifestUrl=new URL('build-manifest.json',assets);
  if(existsSync(manifestUrl)){
@@ -13,18 +20,28 @@ if(!core&&typeof process==='object'&&process.versions?.node){
   const bundleUrl=new URL(manifest.bundle,assets);
   if(existsSync(bundleUrl)){
    const bundle=readFileSync(bundleUrl,'utf8');
-   for(const file of files){
+   for(const [file,exportToken] of files){
     const marker=`/* src/core/${file} */`;
-    const start=bundle.indexOf(marker);
-    if(start<0)continue;
-    const next=bundle.indexOf('\n/* src/',start+marker.length);
-    vm.runInThisContext(bundle.slice(start,next<0?bundle.length:next),{filename:`campus/assets/${manifest.bundle}#${file}`});
+    let start=bundle.indexOf(marker),end=-1;
+    if(start>=0){
+     const next=bundle.indexOf('\n/* src/',start+marker.length);
+     end=next<0?bundle.length:next;
+    }else{
+     const tokenIdx=bundle.indexOf(exportToken);
+     if(tokenIdx>=0){
+      start=bundle.lastIndexOf('(function(Y){',tokenIdx);
+      const closeIdx=bundle.indexOf('})(YY)',tokenIdx);
+      if(start>=0&&closeIdx>start)end=closeIdx+6;
+     }
+    }
+    if(start<0||end<=start)continue;
+    vm.runInThisContext(bundle.slice(start,end),{filename:`campus/assets/${manifest.bundle}#${file}`});
    }
   }
  }
  if(!globalThis.YY.YanyuanCore?.Occlusion){
   const base=new URL('../../pku/app/src/core/',import.meta.url);
-  for(const file of files){
+  for(const [file] of files){
    const url=new URL(file,base);
    if(existsSync(url))vm.runInThisContext(readFileSync(url,'utf8'),{filename:url.pathname});
   }
