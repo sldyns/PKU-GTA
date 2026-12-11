@@ -82,7 +82,8 @@ class Chunks:
         if codec in ("gzip-meshopt-q3", "gzip-inst-v3"):
             if entry_sha and hashlib.sha256(packed).hexdigest() != entry_sha:
                 raise ValueError(f"Starter v3 chunk hash mismatch: {c['file']}")
-            decoder = Path(__file__).resolve().parents[1].with_name("pku") / "scripts/decode-v3-chunk.cjs"
+            local_decoder = Path(__file__).resolve().with_name("decode-v3-chunk.cjs")
+            decoder = local_decoder if local_decoder.is_file() else Path(__file__).resolve().parents[1].with_name("pku") / "scripts/decode-v3-chunk.cjs"
             res = subprocess.run(["node", str(decoder), codec], input=packed, stdout=subprocess.PIPE, check=True)
             return bytearray(res.stdout), (codec == "gzip-meshopt-q3")
         inflated = gzip.decompress(packed)
